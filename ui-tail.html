@@ -1,9 +1,10 @@
 <script>
 (() => {
   const C = LLMCalc, GB = C.GB, $ = id => document.getElementById(id);
-  const fmtGB = b => (b / GB).toFixed(b / GB < 10 ? 2 : 1) + ' ГБ';
+  const fmtGB = b => fmtN(b / GB, b / GB < 10 ? 2 : 1) + ' ГБ';
   const fmtN = (n, d = 0) => n.toLocaleString('ru-RU', { maximumFractionDigits: d });
-  const fmtCtx = n => n >= 1024 ? (n / 1024) % 1 === 0 ? (n / 1024) + 'k' : (n / 1024).toFixed(1) + 'k' : String(n);
+  // 1 048 576 и 1 000 000 — оба «1M», как пишут в карточках; некруглое — до целых тысяч
+  const fmtCtx = n => n >= 1e6 ? fmtN(n / (n % 1048576 === 0 ? 1048576 : 1e6), 1) + 'M' : n >= 1024 ? fmtN(n / 1024, n < 10240 ? 1 : 0) + 'k' : String(n);
   const fmtBw = g => g >= 1000 ? (g / 1000).toFixed(2) + ' ТБ/с' : fmtN(g) + ' ГБ/с';
   const esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -106,6 +107,67 @@
     if (x.engine) engSel.value = x.engine;
   }
 
+  // --- «Куда уходит память»: полоска, легенда (она же таблица чисел), подсказка при наведении и с клавиатуры
+  const escA = t => esc(t).replace(/"/g, '&quot;');
+  const gbShort = b => { const g = b / GB; return (g < 10 ? g.toFixed(1).replace('.', ',') : fmtN(g)) + ' ГБ'; };
+  const bits = b => String(b).replace('.', ',');
+  function memBar(cfg, hw, f, quant, E) {
+    const L = C.memoryLayout(cfg, hw, f);
+    const share = C.usableMemoryBytes(hw) / L.total;
+    const apple = hw.unified && vendorOfHwUI(hw) === 'apple';
+    const hasOver = L.parts.some(q => q.key === 'over');
+    const OVER = { offload: ['Сверх памяти → ОЗУ', 'часть слоёв читается из ОЗУ'],
+      experts: ['Эксперты → ОЗУ', 'эксперты MoE, которые не влезли в видеопамять'],
+      ssd: ['Эксперты → с SSD', 'в памяти кэш горячих экспертов, остальные подкачиваются с диска'],
+      nofit: ['Не помещается', 'нужен квант поменьше, контекст короче или память больше'] };
+    const info = p => {
+      switch (p.key) {
+        case 'weights': return [`Веса · ${quant.label}`, `${fmtN(quant.bpw, 2)} бит на вес${cfg.model.active < cfg.model.params ? ', все эксперты MoE' : ''}${hasOver ? '; здесь — часть, что поместилась' : ''}`];
+        case 'kv': return [`KV-кэш · ${fmtCtx(cfg.ctx)} контекста`, `${bits(cfg.kvBits)} бит, ${fmtN(C.kvBytesPerToken(cfg.model, cfg.kvBits, cfg.ctx) / 1024, 1)} КБ на токен`];
+        case 'overhead': return ['Служебное', `программа ${gbShort(p.sub.runtime)} + служебные тензоры ${gbShort(p.sub.tensors)} + буфер вычислений ${gbShort(p.sub.buffer)}`];
+        case 'free': return ['Запас', 'свободно: под более длинный контекст и другие программы'];
+        case 'engine': return ['Не берёт оболочка', `${E.label.split(' ')[0]} занимает ${Math.round(E.usable * 100)} % памяти`];
+        case 'system': return [hw.unified || hw.cpuOnly ? 'Остаётся системе' : 'Недоступно', apple
+          ? `macOS отдаёт видеоядру ${Math.round(share * 100)} %; поднять до перезагрузки: sudo sysctl iogpu.wired_limit_mb=${Math.round(hw.memGB * 0.9 * 1024)}`
+          : `под модель ${Math.round(share * 100)} % памяти`];
+        case 'over': return OVER[p.status] ?? OVER.nofit;
+        case 'ssd': return ['Таблицы на SSD', 'n-gram/Engram-таблицы: в память не входят, читаются с диска'];
+      }
+    };
+    const outSum = L.parts.filter(p => p.where === 'out').reduce((a, p) => a + p.bytes, 0);
+    const block = p => {
+      const [name, det] = info(p), sh = p.bytes / L.total;
+      const pct = p.where === 'mem' ? ` · ${fmtN(sh * 100, sh < 0.1 ? 1 : 0)} % памяти` : '';
+      return `<div class="mb-b mb-${p.key}" tabindex="0" style="flex:${p.bytes / GB} 1 0" data-tip="${escA(`${name} — ${gbShort(p.bytes)}${pct}. ${det[0].toUpperCase() + det.slice(1)}.`)}"><span>${gbShort(p.bytes)}</span></div>`;
+    };
+    const grp = (where, grow) => {
+      const ps = L.parts.filter(p => p.where === where);
+      return ps.length ? `<div class="mb-grp ${where}" style="flex:${grow / GB} 1 0">${ps.map(block).join('')}</div>` : '';
+    };
+    const aria = L.parts.map(p => `${info(p)[0]}: ${gbShort(p.bytes)}`).join('; ');
+    const legend = L.parts.map(p => { const [name, det] = info(p);
+      return `<li><span class="sw mb-${p.key}"></span><span>${esc(name)} <small>— ${esc(det)}</small></span><span class="amt">${gbShort(p.bytes)}</span></li>`; }).join('');
+    const where = hw.cpuOnly ? 'ОЗУ' : hw.unified ? 'единой памяти' : 'видеопамяти';
+    return `<tr><td colspan="2" class="memcell"><div class="mb-head"><b>Куда уходит память</b><span>${gbShort(L.total)} ${where}`
+      + `${outSum ? `; справа от черты — ${gbShort(outSum)} вне её` : ''}</span></div>`
+      + `<div class="mb-track" role="img" aria-label="${escA(aria)}">${grp('mem', L.total)}${grp('out', outSum)}</div><ul class="mb-legend">${legend}</ul></td></tr>`;
+  }
+  const tip = document.createElement('div'); tip.className = 'mb-tip'; document.body.appendChild(tip);
+  const showTip = (el, x, y) => {
+    tip.textContent = el.dataset.tip; tip.style.display = 'block';
+    const r = tip.getBoundingClientRect();
+    tip.style.left = Math.max(8, Math.min(x + 12, innerWidth - r.width - 8)) + 'px';
+    tip.style.top = (y - r.height - 10 < 8 ? y + 18 : y - r.height - 10) + 'px';
+  };
+  document.addEventListener('mousemove', e => { const b = e.target.closest && e.target.closest('.mb-b'); if (b) showTip(b, e.clientX, e.clientY); else if (!document.activeElement?.classList.contains('mb-b')) tip.style.display = 'none'; });
+  document.addEventListener('focusin', e => { const b = e.target.closest && e.target.closest('.mb-b'); if (b) { const r = b.getBoundingClientRect(); showTip(b, r.left, r.top); } });
+  document.addEventListener('focusout', () => { tip.style.display = 'none'; });
+  // Подпись внутри блока — только если помещается целиком; иначе число остаётся в легенде и подсказке
+  function fitMemLabels() {
+    document.querySelectorAll('.mb-b > span').forEach(sp => { sp.classList.remove('hide'); if (sp.offsetWidth + 6 > sp.parentElement.clientWidth) sp.classList.add('hide'); });
+  }
+  window.addEventListener('resize', fitMemLabels);
+
   function render() {
     const model = currentModel();
     const pb = quantSel.value === 'build' && picked ? picked.build : null;
@@ -133,7 +195,6 @@
 
     const mem = C.memoryNeeded(cfg);
     const bytes = C.bytesPerGeneratedToken(cfg);
-    const kvTok = C.kvBytesPerToken(model, kvBits, ctx);
     const f = engOk ? C.fit(cfg, hw) : { ...C.fit(cfg, hw), status: 'nofit', genTps: 0, prefillTps: 0 };
     const lat = C.stepLatencySec(model, hw);
     const reqBw = C.requiredBandwidthGBs(bytes, goal.genTps / f.mtpGain / (f.eff?.gen ?? 1), lat);
@@ -145,7 +206,7 @@
     const expVram = sharedB + mem.kv + mem.overhead, expRam = mem.weights - sharedB;
 
     $('reqTable').innerHTML =
-      row('Память под модель', fmtGB(mem.total), `веса ${fmtGB(mem.weights)} + KV ${fmtGB(mem.kv)} + накладные ${fmtGB(mem.overhead)}${mem.ssd ? `; ещё ${fmtGB(mem.ssd)} таблиц — на SSD (${esc(E.label)})` : ''}`) +
+      row('Память под модель', fmtGB(mem.total), `веса ${fmtGB(mem.weights)} + KV ${fmtGB(mem.kv)} + накладные ${fmtGB(mem.overhead)}${mem.ssd ? `; ещё ${fmtGB(mem.ssd)} таблиц — на SSD (${esc(E.label)})` : ''}; по частям — в прогнозе, «Куда уходит память»${model.note ? `. Модель: ${model.note}` : ''}`) +
       row('Дискретная видеокарта', `от ${Math.ceil(mem.total / GB)} ГБ VRAM`, 'целиком в видеопамяти') +
       row('Mac / единая память', `от ${Math.ceil(macNeed / GB)} ГБ`, 'с учётом доли, которую macOS оставляет системе') +
       row('Только процессор', `от ${Math.ceil(mem.total / GB / 0.85)} ГБ ОЗУ`, 'и не меньше 8 быстрых ядер; скорость см. справа') +
@@ -154,8 +215,7 @@
       row(`Пропускная способность под ${goal.genTps} ток/с`, isFinite(reqBw) ? fmtBw(reqBw) : 'недостижимо',
         `на токен читается ${fmtGB(bytes)}${moe ? ' (только активные ' + fmtN(model.active / 1e9, 1) + ' млрд)' : ''}; плюс ${fmtN(lat * 1000, 1)} мс задержки на слоях${f.mtpGain > 1 ? `; MTP даёт ×${String(f.mtpGain).replace('.', ',')}` : ''}`) +
       row(`Вычисления под ${fmtN(goal.promptTokens)} токенов за ${goal.promptSeconds} с`, fmtN(reqTf, reqTf < 10 ? 1 : 0) + ' TFLOPS', 'FP16, практичные; обработка промпта') +
-      row('Место на диске', fmtGB((mem.weights + mem.ssd) * 1.02), 'файл весов; держите запас под другие кванты') +
-      row('KV-кэш на 1 токен', fmtN(kvTok / 1024, 1) + ' КБ', `${model.layers} слоёв${model.kvLayers ? ' (KV в ' + model.kvLayers + ')' : ''} × ${model.kvHeads} KV-голов × ${model.headDim}${model.kvFactor === 1 ? ' (MLA)' : ''}${model.kvScale ? ' × ' + model.kvScale : ''}${model.window ? ', окно ' + model.window : ''}${model.note ? '; ' + model.note : ''}`);
+      row('Место на диске', fmtGB((mem.weights + mem.ssd) * 1.02), 'файл весов; держите запас под другие кванты');
 
     const v = C.verdict(f, goal);
     const vEl = $('verdict');
@@ -182,17 +242,45 @@
     const genHow = `${fmtBw(hw.bandwidthGBs)} × 0,7 ÷ ${fmtGB(bytes)} на токен + задержка ${fmtN((f.latency ?? lat) * 1000, 1)} мс`
       + (f.status === 'offload' ? ', часть слоёв через ОЗУ' : f.status === 'experts' ? ', эксперты через ОЗУ' : f.status === 'ssd' ? ', промахи кэша — с SSD' : '')
       + (f.mtpGain > 1 ? `; с MTP ×${String(f.mtpGain).replace('.', ',')}` : model.mtp ? '; у модели есть MTP-голова, но эта оболочка её здесь не использует' : '');
+    // KV на токен для этой модели и окружения (оболочка решает, какой KV-кэш доступен)
+    const kx = C.kvExplain(model, kvUsed, ctx);
+    const full = kx.fullLayers < kx.layers;
+    const kvWhy = (kx.factor === 1 ? `1 сжатый вектор (MLA) × ${kx.fullLayers} слоёв` : `2 (K и V) × ${kx.fullLayers} ${full ? `слоёв полного внимания из ${kx.layers}` : 'слоёв'}`)
+      + ` × ${kx.heads} KV-гол. × ${kx.headDim} × ${bits(kx.bits)} бит ÷ 8${kx.scale !== 1 ? ` × ${bits(kx.scale)} (сжатие KV)` : ''}`
+      + (full ? `; у остальных ${kx.layers - kx.fullLayers} слоёв линейное внимание — их состояние не растёт с контекстом` : '')
+      + (kx.windowLayers ? `; ${kx.windowLayers} слоёв со скользящим окном ${fmtN(kx.window)} держат только окно, поэтому на длинном контексте в среднем меньше` : '')
+      + (kvUsed !== kvBits ? `; ${E.label.split(' ')[0]} не умеет ${bits(kvBits)} бит — посчитано с ${bits(kvUsed)}` : `; KV-кэш ${C.KV_LABELS[kvSel.value]}`);
+    // Документ: сколько займёт в KV-кэше и влезет ли вместе с моделью
+    const pages = Math.max(1, Math.round(+$('docPages').value || 50));
+    const doc = C.docMemory({ model, kvBits: kvUsed }, pages);
+    const withDoc = C.memoryNeeded({ ...cfg, ctx: Math.max(ctx, doc.tokens) });
+    const docNote = `≈${fmtN(doc.tokens)} токенов × ${fmtN(C.kvBytesPerToken(model, kvUsed, doc.tokens) / 1024, 1)} КБ`
+      + (doc.tokens > (model.extCtx ?? model.maxCtx) ? `; длиннее окна модели (${fmtCtx(model.extCtx ?? model.maxCtx)}) — целиком не прочитает`
+        : doc.tokens > model.maxCtx ? `; длиннее родного окна ${fmtCtx(model.maxCtx)} — только с расширением (см. ниже)`
+        : doc.tokens > ctx ? `; больше выбранного контекста ${fmtCtx(ctx)} — сдвиньте ползунок` : `; помещается в выбранный контекст ${fmtCtx(ctx)}`)
+      + `; модель вместе с ним — ${fmtGB(withDoc.total)}: ${withDoc.total <= f.usable ? 'влезает' : 'целиком не влезает'} (доступно ${fmtGB(f.usable)})`;
+    // Контекст: родное окно модели, расширение и сколько помещается на этом железе
+    const hwCtx = maxCtx || 0, safeCtx = Math.min(hwCtx, model.maxCtx);
+    const ctxNote = `родное окно модели ${fmtCtx(model.maxCtx)}: на такой длине её обучали, в его пределах качество как заявлено`
+      + (hwCtx ? `; на этом железе ${f.status === 'experts' ? 'с вниманием и KV на видеокарте' : 'целиком в памяти'} — до ${fmtCtx(Math.min(hwCtx, model.extCtx ?? model.maxCtx))}` : '; на этом железе модель не помещается')
+      + (model.extCtx ? `; дальше — ${model.extHow ?? 'расширение'} до ${fmtCtx(model.extCtx)}${model.extWarn ? ': ' + model.extWarn : ''}` : '; расширение сверх родного окна в карточке модели не заявлено')
+      + (model.ctxNote ? `. ${model.ctxNote[0].toUpperCase() + model.ctxNote.slice(1)}` : '');
+
     $('fitTable').innerHTML =
       row('Оболочка', esc(E.label) + (auto ? '<span class="chip">авто</span>' : ''), engOk ? '' : 'не запускается здесь') +
       row('Доступно памяти', fmtGB(f.usable), (hw.unified ? `из ${hw.memGB} ГБ единой памяти` : `${hw.memGB} ГБ видеопамяти`) + (E.usable ? `; ${E.label.split(' ')[0]} занимает ${Math.round(E.usable * 100)} %` : '')) +
       row('Нужно', fmtGB(f.need), f.status === 'fits' ? `запас ${fmtGB(f.usable - f.need)}`
         : f.status === 'experts' ? `на видеокарте ${fmtGB(f.gpuNeed)}, в ОЗУ ${fmtGB(f.ramNeed)}`
         : f.status === 'ssd' ? `в памяти ${fmtGB(f.gpuNeed + f.ramNeed)}, остальное читается с SSD` : `не хватает ${fmtGB(f.need - f.usable)}`) +
+      memBar(cfg, hw, f, quant, E) +
+      row('KV-кэш на 1 токен', fmtN(kx.perToken / 1024, 1) + ' КБ', kvWhy) +
+      row(`Документ ${fmtN(pages)} стр. в KV-кэше`, fmtGB(doc.kv), docNote) +
+      row('Контекст без потери качества', safeCtx ? fmtCtx(safeCtx) + `<span class="chip">${hwCtx < model.maxCtx ? 'предел железа' : 'окно модели'}</span>` : '—', ctxNote) +
       row('Генерация', f.genTps ? fmtN(f.genTps, 1) + ' ток/с' : '—', genHow) +
       row('Обработка промпта', f.prefillTps ? fmtN(f.prefillTps) + ' ток/с' : '—', f.prefillTps ? `${fmtN(goal.promptTokens)} токенов за ${promptSec < 1 ? promptSec.toFixed(1) : fmtN(promptSec)} с` : '') +
-      row('Максимальный контекст', maxCtx ? fmtCtx(Math.min(maxCtx, model.maxCtx)) + (maxCtx > model.maxCtx ? '<span class="chip">предел модели</span>' : '') : '—', f.status === 'experts' ? 'при котором внимание и KV остаются на видеокарте' : 'при котором модель целиком в памяти ускорителя') +
       row('Время до первого слова', f.prefillTps ? (promptSec + 1 / f.genTps).toFixed(1) + ' с' : '—', 'промпт + первый токен');
 
+    fitMemLabels();
     renderEngines(base0, hw, goal, quant, engine, auto);
     renderBuilds(model, hw, goal, kvBits, pb, engine);
     if (engOk) renderDiag(cfg, hw, goal, f, maxCtx);

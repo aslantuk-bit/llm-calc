@@ -496,6 +496,62 @@ test('сверка с замерами: каждый в ±40 %, медиана �
   }
 });
 
+// «Куда уходит память»: части полоски в порядке показа
+const sumParts = (L, where) => L.parts.filter(p => p.where === where).reduce((s, p) => s + p.bytes, 0);
+
+test('куда уходит память: влезает — веса, KV, служебное, запас и доля системы складываются во всю память', () => {
+  const cfg = { model: llama8b, bpw: 4.85, ctx: 8192, kvBits: 16, engine: 'llama.cpp' };
+  const hw = { unified: true, memGB: 32, bandwidthGBs: 400, tflops: 20 };
+  const f = C.fit(cfg, hw), L = C.memoryLayout(cfg, hw, f);
+  assert.deepStrictEqual(Array.from(L.parts, p => p.key), ['weights', 'kv', 'overhead', 'free', 'system']);   // Array.from — массив из vm-контекста
+  near(sumParts(L, 'mem'), 32 * GB, 1, 'внутри памяти — ровно вся память');
+  near(L.parts.find(p => p.key === 'system').bytes, 32 * GB / 3, 1, 'Mac 32 ГБ (до 36 ГБ) оставляет системе 1/3');
+  const o = L.parts.find(p => p.key === 'overhead');
+  near(o.sub.runtime + o.sub.tensors + o.sub.buffer, f.mem.overhead, 1, 'служебное = программа + служебные тензоры + буфер');
+  assert.strictEqual(sumParts(L, 'out'), 0);
+});
+
+test('куда уходит память: не влезло — лишнее за пределами памяти, n-gram-таблицы MTPLX — на SSD', () => {
+  const cfg = { model: llama8b, bpw: 16, ctx: 8192, kvBits: 16, engine: 'llama.cpp' };
+  const hw = { unified: false, memGB: 8, bandwidthGBs: 1000, tflops: 165, sysMemGB: 32, sysBandwidthGBs: 80 };
+  const f = C.fit(cfg, hw), L = C.memoryLayout(cfg, hw, f);
+  assert.strictEqual(f.status, 'offload');
+  near(sumParts(L, 'mem'), 8 * GB, 1, 'видеопамять занята целиком');
+  near(L.parts.find(p => p.key === 'over').bytes, f.mem.total - f.usable, 1, 'сверх памяти = нужно − доступно');
+  assert.ok(!L.parts.some(p => p.key === 'free' || p.key === 'system'), 'запаса нет, у видеокарты нет доли системы');
+
+  const cfg2 = { model: flashNext, bpw: 4.6, ctx: 32768, kvBits: 16, engine: 'mlx', tablesBytes: 32e9 };
+  const L2 = C.memoryLayout(cfg2, m5max128, C.fit(cfg2, m5max128));
+  near(L2.parts.find(p => p.key === 'ssd').bytes, 32e9, 1, 'таблицы 32 ГБ — на SSD, вне памяти');
+  near(sumParts(L2, 'mem'), 128 * GB, 1, 'память Mac — целиком');
+});
+
+test('KV на токен с объяснением: слои полного внимания у гибрида и окно у Gemma', () => {
+  const x = C.kvExplain(flashNext, 8.5, 32768);
+  assert.strictEqual(x.fullLayers, 12); assert.strictEqual(x.layers, 48);
+  near(x.perToken, C.kvBytesPerToken(flashNext, 8.5, 32768), 0.001, 'то же, что kvBytesPerToken');
+  const g = C.kvExplain(gemma27, 16, 65536);
+  assert.ok(g.windowLayers > 0 && g.perToken < C.kvBytesPerToken({ ...gemma27, window: 0 }, 16, 65536), 'окно уменьшает KV');
+});
+
+test('документ: 500 токенов на страницу, KV растёт линейно', () => {
+  assert.strictEqual(C.TOKENS_PER_PAGE, 500);
+  const d = C.docMemory({ model: llama8b, kvBits: 16 }, 50);
+  assert.strictEqual(d.tokens, 25000);
+  near(d.kv, 131072 * 25000, 1, '50 страниц у Llama 8B FP16');
+});
+
+test('окно контекста: родное и расширение (сверено с карточками 08.11.2026)', () => {
+  const M = n => C.MODELS.find(md => md.name.startsWith(n));
+  assert.strictEqual(M('Qwen3 8B').maxCtx, 32768); assert.strictEqual(M('Qwen3 8B').extCtx, 131072);
+  assert.strictEqual(M('Qwen2.5 72B').maxCtx, 32768);
+  assert.strictEqual(M('Qwen3.8-Flash-Next').maxCtx, 262144); assert.strictEqual(M('Qwen3.8-Flash-Next').extCtx, 1000000);
+  assert.ok(M('Qwen3.8 27B').extWarn.includes('YaRN'));
+  assert.strictEqual(M('Qwen3.5 0.8B').extCtx, undefined, 'у малых Qwen3.5 расширение не заявлено');
+  assert.strictEqual(M('DeepSeek V4 Flash').extCtx, undefined, 'у DeepSeek V4 YaRN уже в обучении — 1M родное');
+  for (const md of C.MODELS) if (md.extCtx) assert.ok(md.extCtx > md.maxCtx, md.name + ': расширение больше родного окна');
+});
+
 let failed = 0;
 for (const t of tests) {
   try { t.fn(); console.log('  ok   ' + t.name); }

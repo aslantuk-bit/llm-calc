@@ -356,6 +356,36 @@ var LLMCalc = (() => {
     if (STRATA_PREFIXES.some(p => md.name.startsWith(p))) md.strata = true;
   }
 
+  // Окно контекста: maxCtx — родное (на нём модель обучена и его заявляет производитель; YaRN, уже включённый в config.json
+  // при обучении, сюда входит — так у DeepSeek V4, Kimi, GPT-OSS, Phi, Mistral). extCtx — то, что пользователь включает сам
+  // (YaRN в config, флаги сервера), с ценой в extWarn. Сверено с config.json и карточками Hugging Face 08.11.2026.
+  const QWEN_YARN = 'по карточке Qwen, статический YaRN (так его делают llama.cpp, MLX, vLLM) растягивает позиции на весь разговор и может ухудшать ответы на коротких текстах — включайте только под длинные документы и с наименьшим нужным множителем';
+  const CONFIG_ONLY = 'столько допускает config.json, но производитель заявляет только родное окно — дальше качество не гарантировано';
+  const NEMOTRON_1M = { extCtx: 1048576, extHow: 'флагом сервера (VLLM_ALLOW_LONG_MAX_MODEL_LEN=1 или SGLANG_ALLOW_OVERWRITE_LONGER_CONTEXT_LEN=1), RoPE не растягивается' };
+  const CTX = [
+    [['Qwen2.5 7B', 'Qwen2.5 14B', 'Qwen2.5 32B', 'Qwen2.5 72B', 'Qwen3 4B', 'Qwen3 8B', 'Qwen3 14B', 'Qwen3 32B'],
+      { maxCtx: 32768, extCtx: 131072, extHow: 'YaRN ×4 (вписать rope_scaling в config.json)', extWarn: QWEN_YARN }],
+    [['Qwen3 30B-A3B', 'Qwen3 235B-A22B'], { extCtx: 1010000, extHow: 'Dual Chunk Attention и разреженное внимание (версии 2507, флаги vLLM/SGLang)',
+      ctxNote: 'окно 256K — у версий 2507 и Coder; исходная Qwen3 весны 2025 — 32K, с YaRN ×4 до 128K' }],
+    [['Qwen3-Coder 480B'], { extCtx: 1000000, extHow: 'YaRN (по карточке)' }],
+    [['Qwen3-Next', 'Qwen3.5 4B', 'Qwen3.5 9B', 'Qwen3.5 27B', 'Qwen3.5 35B', 'Qwen3.5 122B', 'Qwen3.5 397B'], { extCtx: 1010000, extHow: 'YaRN ×4', extWarn: QWEN_YARN }],
+    [['Qwen3.8 27B', 'Qwen3.8-Flash-Next'], { extCtx: 1000000, extHow: 'YaRN', extWarn: QWEN_YARN }],
+    [['Llama 4 Scout'], { maxCtx: 10485760 }],
+    [['Gemma 4 12B'], { maxCtx: 262144 }],
+    [['Mistral Small 4'], { maxCtx: 262144, extCtx: 1048576, extHow: 'по config.json (YaRN ×128 от 8K)', extWarn: CONFIG_ONLY }],
+    [['DeepSeek-V2', 'DeepSeek V3'], { extCtx: 163840, extHow: 'по config.json (YaRN ×40 от 4K)', extWarn: CONFIG_ONLY }],
+    [['GLM-5 '], { maxCtx: 202752, ctxNote: 'у GLM-5 — 200K по config.json; 1M подтверждён только у GLM-5.3-Flash' }],
+    [['MiniMax-M2.5'], { maxCtx: 196608 }],
+    [['Ring-2.6-1T', 'Ling-3.0-flash-VL'], { extCtx: 262144, extHow: 'YaRN ×2 (рецепт карточки)' }],
+    [['SmolLM3'], { extCtx: 131072, extHow: 'YaRN ×2 (по карточке, в config.json не включён)' }],
+    [['Nemotron 3 Nano', 'Nemotron 3 Super', 'Nemotron 3 Ultra', 'Nemotron 3.5 Lightning'], NEMOTRON_1M],
+  ];
+  for (const [prefixes, v] of CTX) for (const p of prefixes) {
+    const hit = MODELS.filter(md => md.name.startsWith(p));
+    if (!hit.length) throw new Error('CTX: нет модели ' + p);
+    hit.forEach(md => Object.assign(md, v));
+  }
+
   // Железо. memGB — память ускорителя (или вся ОЗУ при unified). tflops — практичные FP16 без разрежённости
   // (у NVIDIA это половина маркетинговых tensor-цифр, у Apple M1–M4 — пиковые FP32; у M5/M6 с нейроускорителями в GPU
   // взято ×2 к M4-аналогу, консервативно к заявленным ×3–4). Для дискретных карт sysMemGB/sysBandwidthGBs — ОЗУ под выгрузку.
@@ -572,6 +602,46 @@ var LLMCalc = (() => {
   // Накладные: сама программа + служебные тензоры (~4 % весов) + буфер вычислений (0,25 ГБ + растёт с контекстом; считаем с flash attention)
   function overheadBytes(weights, model, ctx) {
     return RUNTIME_BYTES + 0.04 * weights + 0.25 * GB + ctx * model.hidden * 2;
+  }
+  // То же по частям — для полоски «Куда уходит память»
+  function overheadParts(weights, model, ctx) {
+    const runtime = RUNTIME_BYTES, tensors = 0.04 * weights;
+    return { runtime, tensors, buffer: overheadBytes(weights, model, ctx) - runtime - tensors };
+  }
+
+  // KV на токен с разбивкой: сколько слоёв держат полный KV, сколько — только скользящее окно
+  function kvExplain(model, kvBits, ctx) {
+    const layers = model.layers, fullLayers = model.kvLayers ?? model.layers;
+    const windowed = model.window && model.localRatio && ctx > model.window;
+    return { perToken: kvBytesPerToken(model, kvBits, ctx), layers, fullLayers, factor: model.kvFactor ?? 2,
+      heads: model.kvHeads, headDim: model.headDim, bits: kvBits, scale: model.kvScale ?? 1,
+      windowLayers: windowed ? Math.round(fullLayers * model.localRatio) : 0, window: model.window ?? 0 };
+  }
+
+  // Документ: ~500 токенов на страницу русского текста (≈1 800 знаков; окно 262K ≈ 520 страниц)
+  const TOKENS_PER_PAGE = 500;
+  function docMemory({ model, kvBits }, pages) {
+    const tokens = Math.round(pages * TOKENS_PER_PAGE);
+    return { tokens, kv: kvBytesPerToken(model, kvBits, tokens) * tokens };
+  }
+
+  // Куда уходит память ускорителя: части полоски по порядку. where: 'mem' — внутри памяти, 'out' — за её пределами.
+  // Что не влезло, считаем частью весов: при выгрузке и подкачке наружу уходят слои или эксперты.
+  function memoryLayout(cfg, hw, f) {
+    const mem = f.mem, total = hw.memGB * GB, usableHw = usableMemoryBytes(hw);
+    const over = Math.max(0, mem.total - f.usable);
+    const overW = Math.min(over, mem.weights), overKv = Math.min(over - overW, mem.kv);
+    const parts = [
+      { key: 'weights', where: 'mem', bytes: mem.weights - overW },
+      { key: 'kv', where: 'mem', bytes: mem.kv - overKv },
+      { key: 'overhead', where: 'mem', bytes: mem.overhead - (over - overW - overKv), sub: overheadParts(mem.weights, cfg.model, cfg.ctx) },
+      { key: 'free', where: 'mem', bytes: Math.max(0, f.usable - mem.total) },
+      { key: 'engine', where: 'mem', bytes: usableHw - f.usable },
+      { key: 'system', where: 'mem', bytes: total - usableHw },
+      { key: 'over', where: 'out', bytes: over, status: f.status },
+      { key: 'ssd', where: 'out', bytes: mem.ssd },
+    ];
+    return { total, usable: f.usable, need: mem.total, parts: parts.filter(p => p.bytes > 0.5) };
   }
 
   // ssd — n-gram/Engram-таблицы, которые оболочка держит на диске (в память они не идут)
@@ -888,5 +958,6 @@ var LLMCalc = (() => {
   return { GB, BW_EFF, COMPUTE_EFF, QUANTS, KV_QUANTS, KV_LABELS, MODELS, HARDWARE, ENGINES, NON_EXPERT_SHARE, MTP_GAIN,
     weightsBytes, kvBytesPerToken, memoryNeeded, bytesPerGeneratedToken, genTokPerSec, prefillTokPerSec, attnFlopsPerToken, stepLatencySec,
     requiredBandwidthGBs, requiredTflops, usableMemoryBytes, fit, maxContext, verdict, diagnose, estimateLayers,
-    engineOk, engineWhyNot, compareEngines, MEASURED, measuredFor, checkMeasured, kvFor, rankEngines, bestEngine, BUILDS, buildsFor, buildsInfo, buildBpw, compareBuilds, COMPARE_CTX };
+    engineOk, engineWhyNot, compareEngines, MEASURED, measuredFor, checkMeasured, kvFor, rankEngines, bestEngine, BUILDS, buildsFor, buildsInfo, buildBpw, compareBuilds, COMPARE_CTX,
+    overheadParts, kvExplain, TOKENS_PER_PAGE, docMemory, memoryLayout };
 })();

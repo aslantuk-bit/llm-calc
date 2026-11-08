@@ -8,9 +8,12 @@
   :root {
     --bg: #f6f7f9; --card: #ffffff; --ink: #1c1f24; --muted: #6b7280; --line: #e3e6ea;
     --accent: #2f6fed; --good: #1a9b5b; --ok: #d98a12; --bad: #d64545; --chip: #eef2ff;
+    /* полоска «Куда уходит память»: категориальные цвета проверены validate_palette.js (светлая и тёмная тема) */
+    --mb-w: #2a78d6; --mb-kv: #eb6834; --mb-ov: #1baf7a; --mb-ssd: #eda100; --mb-free: #e3e6ea; --mb-sys: #b9bfc8;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #14161a; --card: #1d2026; --ink: #e8eaee; --muted: #9aa1ab; --line: #2c3037; --accent: #6b9cff; --chip: #26304a; }
+    :root { --bg: #14161a; --card: #1d2026; --ink: #e8eaee; --muted: #9aa1ab; --line: #2c3037; --accent: #6b9cff; --chip: #26304a;
+      --mb-w: #3987e5; --mb-kv: #d95926; --mb-ov: #199e70; --mb-ssd: #c98500; --mb-free: #3a404a; --mb-sys: #5f6773; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 -apple-system, "Segoe UI", Roboto, system-ui, sans-serif; }
@@ -61,6 +64,31 @@
   table.builds tr.off td { color: var(--muted); }
   .barbox { display: inline-block; width: 70px; height: 6px; background: var(--line); border-radius: 3px; margin-right: 8px; vertical-align: middle; }
   .bar { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+  td.memcell { text-align: left; white-space: normal; font-weight: 400; padding: 10px 4px 12px; }
+  .mb-head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 6px; }
+  .mb-head span { color: var(--muted); }
+  .mb-track { display: flex; gap: 10px; height: 28px; }
+  .mb-grp { display: flex; gap: 2px; min-width: 0; position: relative; }
+  .mb-grp.out::before { content: ''; position: absolute; left: -6px; top: -4px; bottom: -4px; border-left: 2px solid var(--ink); }
+  .mb-b { position: relative; min-width: 3px; border-radius: 4px; display: flex; align-items: center; outline: none; cursor: default; }
+  .mb-b:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+  .mb-b > span { padding: 0 6px; font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mb-b > span.hide { visibility: hidden; }
+  .mb-weights { background: var(--mb-w); color: #fff; }
+  .mb-kv { background: var(--mb-kv); color: #fff; }
+  .mb-overhead { background: var(--mb-ov); color: #fff; }
+  .mb-free { background: var(--mb-free); color: var(--muted); }
+  .mb-system { background: repeating-linear-gradient(45deg, var(--mb-sys) 0 3px, var(--mb-free) 3px 7px); }
+  .mb-engine { background: repeating-linear-gradient(135deg, var(--mb-sys) 0 3px, var(--mb-free) 3px 7px); }
+  .mb-over { background: repeating-linear-gradient(45deg, var(--mb-w) 0 4px, transparent 4px 8px); }
+  .mb-ssd { background: repeating-linear-gradient(135deg, var(--mb-ssd) 0 4px, transparent 4px 8px); }
+  .mb-system > span, .mb-engine > span, .mb-over > span, .mb-ssd > span { background: var(--card); color: var(--ink); border-radius: 3px; margin-left: 4px; padding: 0 4px; }
+  .mb-legend { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 5px; font-size: 12px; }
+  .mb-legend li { display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: start; }
+  .mb-legend .sw { width: 12px; height: 12px; border-radius: 3px; margin-top: 2px; }
+  .mb-legend .amt { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .mb-legend small { display: inline; color: var(--muted); font-size: 12px; }
+  .mb-tip { position: fixed; z-index: 10; pointer-events: none; background: var(--ink); color: var(--card); font-size: 12px; line-height: 1.35; padding: 5px 8px; border-radius: 6px; max-width: 300px; display: none; }
   footer { padding: 0 24px 24px; color: var(--muted); font-size: 12px; max-width: 1400px; }
 </style>
 </head>
@@ -93,6 +121,9 @@
     <div class="row"><label for="prompt">Промпт</label>
       <div class="inline"><input type="number" id="prompt" value="4096" min="128" step="128"> токенов за <input type="number" id="promptSec" value="10" min="1" step="1"> с</div></div>
     <div class="hint">Сколько ждать, пока модель прочитает вставленный документ или историю чата.</div>
+    <div class="row"><label for="docPages">Документ</label>
+      <div class="inline"><input type="number" id="docPages" value="50" min="1" step="10"> страниц</div></div>
+    <div class="hint">≈500 токенов на страницу русского текста (1 800 знаков). Сколько он займёт памяти — в прогнозе, под полоской «Куда уходит память».</div>
   </section>
 
   <section class="card">
@@ -123,6 +154,7 @@
         KV на токен = 2 × слои × KV-головы × размер головы × байт (для MLA — один вектор, для скользящего окна локальные слои держат только окно). Q8_0 и Q4_0 — это 8,5 и 4,5 бита: масштаб хранится на каждые 32 числа.
         Время на токен = байт на токен ÷ (пропускная способность × 0,7) + слои × задержка на слой (0,19 мс на Mac, 0,09 на видеокартах; у плотных моделей впятеро меньше — нет маршрутизации экспертов; при выгрузке в ОЗУ ещё 0,07–0,3 мс в зависимости от оболочки). MTP-голова модели в оболочке, которая её поддерживает, ускоряет генерацию в 1,6 раза. КПД оболочки — только по парным замерам на одном железе: llama.cpp на Mac с Qwen 3.5–3.8 ×0,7 к MLX, Ollama ×0,8 к llama.cpp, vLLM при одном запросе ×1,1; остальное — без поправки.
         Промпт: TFLOPS = (2 × активные параметры + внимание) × токенов в секунду ÷ 0,5; внимание растёт с длиной промпта и на 100K+ токенов становится главной статьёй.
+        «Куда уходит память» (в прогнозе): память выбранного железа по частям — веса в выбранном кванте, KV-кэш под выбранный контекст, служебное (программа 0,5 ГБ, служебные тензоры 4 % весов, буфер вычислений), запас, доля, которую оставляют система или оболочка; справа от черты — то, что в память не вошло (слои или эксперты в ОЗУ, подкачка с SSD, n-gram-таблицы на диске). Документ: ≈500 токенов на страницу русского текста. Контекст без потери качества — родное окно модели (на нём её обучали; YaRN, включённый уже при обучении, туда входит); расширение, которое включаете вы сами (YaRN в config.json, флаги сервера), показано отдельно вместе с его ценой — окна сверены с config.json и карточками Hugging Face 08.11.2026.
         Эксперты в ОЗУ (MoE): на видеокарте внимание, общие веса (≈ 40 % активных) и KV, свободная видеопамять — под часть экспертов; остальные эксперты читаются из ОЗУ. Калибровка по замерам: gpt-oss-120b на M5 Max, Qwen3.5/3.6-35B-A3B на RTX 3060 и RTX 5090, Strata на RTX 5070, flash-moe на M3 Max, MTPLX и Strata с Qwen3.8-Flash-Next на M5 Max — расхождение в пределах ±25 %. Подкачка с SSD: доля попаданий в кэш горячих экспертов = (доля кэша)^0,2 у flash-moe ^0,9 у Strata и ^0,5 у ds4 (калибровка по DeepSeek V4.1 Flash на M5 Max: 13–17,6 и 13,4 ток/с).
       </details>
     </section>
