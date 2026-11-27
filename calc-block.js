@@ -78,7 +78,7 @@ var LLMCalc = (() => {
   m('Qwen 3.5–3.8', 'Qwen3.5 2B',                   2,    2,    24, 2, 256, 2048, 262144, { kvLayers: 6 });
   m('Qwen 3.5–3.8', 'Qwen3.5 4B',                   4,    4,    32, 4, 256, 2560, 262144, { kvLayers: 8 });
   m('Qwen 3.5–3.8', 'Qwen3.5 9B',                   9,    9,    32, 4, 256, 4096, 262144, { kvLayers: 8 });
-  m('Qwen 3.5–3.8', 'Qwen3.5 27B / Qwen3.6 27B',    27,   27,   64, 4, 256, 5120, 262144, { kvLayers: 16 });
+  m('Qwen 3.5–3.8', 'Qwen3.5 27B / Qwen3.6 27B / Nous Arete 27B', 27,   27,   64, 4, 256, 5120, 262144, { kvLayers: 16 });
   m('Qwen 3.5–3.8', 'Qwen3.5 35B-A3B / Qwen3.6 35B-A3B (MoE)', 35, 3, 40, 2, 256, 2048, 262144, { kvLayers: 10 });
   m('Qwen 3.5–3.8', 'Qwen3.5 122B-A10B (MoE)',      122,  10,   48, 2, 256, 3072, 262144, { kvLayers: 12 });
   m('Qwen 3.5–3.8', 'Qwen3.5 397B-A17B (MoE)',      397,  17,   60, 2, 256, 4096, 262144, { kvLayers: 15 });
@@ -144,7 +144,14 @@ var LLMCalc = (() => {
   m('Kimi', 'Kimi Linear 48B-A3B (MoE, гибрид)', 48, 3, 27, 1, 576, 2304, 1048576, { ...MLA, kvLayers: 7 });
   m('Kimi', 'Kimi K2 / K2 Thinking 1T-A32B (MoE, MLA)', 1026, 32, 61, 1, 576, 7168, 131072, MLA);
   m('Kimi', 'Kimi K2.5 / K2.6 / K2.7 Code 1T-A32B (MoE, MLA)', 1026, 32, 61, 1, 576, 7168, 262144, MLA);
-  m('Kimi', 'Kimi K3 2.8T-A104B (MoE, гибрид)', 2800, 104, 93, 1, 576, 7168, 1048576, { ...MLA, kvLayers: 24 });
+  m('Kimi', 'Kimi K3 / K3.1 Pro 2.8T-A104B (MoE, гибрид)', 2800, 104, 93, 1, 576, 7168, 1048576, { ...MLA, kvLayers: 24, note: 'у K3.1 Pro полные слои — разрежённое внимание (DSA), кэш хранится весь; веса MXFP4' });
+  // --- Сбер GigaChat (config.json на Hugging Face, 28.11.2026). 3 / 3.1 — архитектура DeepSeek V3; с 3.5 — гибрид:
+  // Gated DeltaNet и MLA в каждом 4-м слое; у 4 в слоях MLA ещё разрежённое внимание DSA (индексатор выбирает 2048 токенов).
+  m('GigaChat', 'GigaChat3 / 3.1 10B-A1.8B (MoE, MLA)', 11.5, 1.8, 26, 1, 576, 1536, 262144, MLA);
+  m('GigaChat', 'GigaChat3.1 Ultra 702B-A36B (MoE, MLA)', 715, 36, 64, 1, 576, 7168, 262144, MLA);
+  m('GigaChat', 'GigaChat3.5 Ultra 432B-A28B (MoE, гибрид, MLA)', 434, 28, 40, 1, 576, 7168, 262144, { ...MLA, kvLayers: 10, note: 'Omni-версия (27.11.2026) — та же основа с энкодерами зрения и звука, окно 128K' });
+  m('GigaChat', 'GigaChat4 37B-A4B (MoE, гибрид, MLA)', 38.26, 4, 32, 1, 576, 2560, 1048576, { ...MLA, kvLayers: 8, note: 'лицензия некоммерческая и только для частных лиц: бизнесу и госучреждениям нельзя; DSA читает 2048 токенов, кэш хранится весь' });
+  m('GigaChat', 'GigaChat4 708B-A41B (MoE, гибрид, MLA)', 710.2, 41, 64, 1, 576, 7168, 1048576, { ...MLA, kvLayers: 16, note: 'лицензия MIT; DSA читает 2048 токенов, кэш хранится весь' });
   // --- MiniMax, Xiaomi, Tencent, Baidu, ByteDance, Ant
   m('Китайские MoE', 'MiniMax-M1 456B-A46B (MoE, гибрид)', 456, 46, 80, 8, 128, 6144, 1048576, { kvLayers: 10 });
   m('Китайские MoE', 'MiniMax-M2 230B-A10B (MoE)', 230, 10, 62, 8, 128, 3072, 196608);
@@ -163,6 +170,8 @@ var LLMCalc = (() => {
   m('Китайские MoE', 'Seed-OSS 36B',      36,   36,   64, 8,  128, 5120,  524288);
   m('Китайские MoE', 'Step 3.5 Flash 196B-A11B (MoE)', 196, 11, 45, 8, 128, 4096, 262144, SW(512, 3/4));
   m('Китайские MoE', 'Step 5 Preview 600B-A27B (MoE)', 600, 27, 92, 4, 192, 4096, 1048576, { ...SW(512, 3/4), note: 'полные слои — разрежённое внимание top-512' });
+  // LongCat-2.5 (Meituan, 04.11.2026): 768 экспертов + 128 «нулевых» (пропуск), поэтому активных в среднем 48B
+  m('Китайские MoE', 'LongCat-2.5 1.6T-A48B (MoE, MLA)', 1780, 48, 38, 1, 576, 8192, 524288, { ...MLA, note: '1,78T по счётчику Hugging Face (с энкодером зрения и MTP); DSA, кэш хранится весь' });
   // --- NVIDIA Nemotron 3 (гибрид Mamba-2 + MoE, внимание лишь в части слоёв)
   m('NVIDIA', 'Nemotron 3 Nano 30B-A3B',  31.6, 3.5,  52, 2,  128, 2688,  262144, { kvLayers: 6 });
   m('NVIDIA', 'Nemotron 3 Super 120B-A12B', 120, 12,  88, 2,  128, 4096,  262144, { kvLayers: 9 });
@@ -179,6 +188,10 @@ var LLMCalc = (() => {
   m('Прочие MoE', 'Meta Muse Spark Open 816B-A42B (MoE)', 822, 42, 62, 16, 64, 8192, 1048576, SW(2048, 46/62));
   m('Прочие MoE', 'Reflection Beam 1.0 501B-A23B (MoE)', 501, 23, 52, 8, 128, 5120, 1048576, SW(512, 43/52));
   m('Прочие MoE', 'Marin Snowball 67B-A2B v0 (MoE)', 67, 2, 26, 5, 128, 2560, 262144, SW(2048, 3/4));
+  // Inkling 2 (Thinking Machines, ноябрь 2026): каждый 6-й слой глобальный, остальные — окно 1024
+  m('Прочие MoE', 'Inkling 2 Small 594B-A17B (MoE)', 594, 17, 48, 8, 128, 4608, 1048576, SW(1024, 40/48));
+  // Mini — петля: слои 6–17 проходятся трижды (loop_config), 24 слоя дают 48 проходов; кэш на каждый проход — как у Dory
+  m('Прочие MoE', 'Inkling 2 Mini 26B-A3.4B (MoE, петля)', 26.4, 5.4, 48, 8, 128, 2304, 1048576, { ...SW(1024, 40/48), note: 'середина модели идёт трижды: активных с повторами 5,4B (по карточке)' });
   m('Прочие MoE', 'Ling-3.0-flash-VL 124B-A5.5B (MoE, гибрид, MLA)', 124, 5.5, 42, 1, 576, 2560, 131072, { ...MLA, kvLayers: 7 });
   // --- Cohere
   m('Cohere', 'Command R 35B',            35,   35,   40, 8,  128, 8192,  131072);
@@ -201,11 +214,12 @@ var LLMCalc = (() => {
   m('Прочие', 'DBRX 132B-A36B (MoE)',     132,  36,   40, 8,  128, 6144,  32768);
   m('Прочие', 'EXAONE 4.0 32B',           32,   32,   64, 8,  128, 5120,  131072, SW(4096, 3/4));
   m('Прочие', 'Falcon3 10B',              10.3, 10.3, 40, 4,  256, 3072,  32768);
+  m('Прочие', 'Ripple-65B Preview',       64.8, 64.8, 80, 8,  128, 5120,  1048576, SW(1024, 64/80));
 
   // MTP-голова в config.json (num_nextn_predict_layers, mtp_num_hidden_layers, num_mtp_modules) — проверено 01.11.2026
   const MTP_PREFIXES = ['Qwen3.5 ', 'Qwen3.8 27B', 'Qwen3.8-Flash-Next', 'DeepSeek V3', 'DeepSeek V4', 'GLM-4.5', 'GLM-5',
     'MiniMax-M2', 'MiniMax-M3 ', 'MiMo-V2.6-Flash', 'Step 3.5', 'Step 5', 'Nemotron 3 Super', 'Nemotron 3 Ultra',
-    'Nemotron 3.5 Lightning', 'Nemotron 3.5 Super VL'];
+    'Nemotron 3.5 Lightning', 'Nemotron 3.5 Super VL', 'GigaChat', 'Inkling 2', 'LongCat-2.5'];
   // Модели, под которые написан Strata (README, docs/MODELS.md, 31.10.2026)
   const STRATA_PREFIXES = ['Qwen3.8-Flash-Next', 'Qwen3.5 27B / Qwen3.6', 'Qwen3.5 35B-A3B / Qwen3.6', 'DeepSeek V4.1 Flash'];
   // Готовые сборки на Hugging Face для моделей, у которых их много и они заметно различаются.
@@ -346,6 +360,41 @@ var LLMCalc = (() => {
           q: 'FP4 + FP8 во внимании', note: 'только Blackwell' },
       ],
     },
+    'GigaChat4 37B': {
+      note: 'Размеры — из списков файлов на Hugging Face (28.11.2026); бит на вес = размер × 8 ÷ 38,3 млрд (в GGUF и FP8 входит MTP-голова, в MLX-сборках её нет). Качество MLX — расхождение с BF16 по замеру Xylolabs (KL и совпадение первого токена); у остальных сборок замеров нет.',
+      howTitle: 'Откуда сборки и где они запускаются',
+      how: 'Сбер выложил FP8 (41,3 ГБ, одна H100), BF16 и свои GGUF от Q4_K_M до BF16 с MTP-головой; AtomicChat выложил те же файлы ещё раз. Оболочек на 28.11.2026 мало: SGLang поддерживает модель штатно, vLLM — через ветку PR #69762, llama.cpp — через ветку PR #32767 (не влита; MTP работает на коммите 0541e50 — ×1,42 на H100, на свежем master падает). Ollama, LM Studio и MTPLX 2.12.3 модель не запускают. На Mac остаются MLX-сборки в mlx-lm 0.32.2 с файлом gigachat4.py от Xylolabs (без MTP) и llama.cpp из ветки PR; замеров на Mac нет. Лицензия 37B — Noncommercial License for individuals 1.0: только личное некоммерческое использование, бизнесу, госучреждениям, учебным и благотворительным организациям нельзя. У 708B лицензия MIT, но даже Q4_K_M занимает 429 ГБ.',
+      list: [
+        { label: 'ai-sage Q4_K_M', repo: HF + 'ai-sage/GigaChat4-37B-A4B-GGUF', sizeGB: 23.25, engines: ['llama.cpp'], quant: 'Q4_K_M',
+          q: 'нет замера', note: 'официальная, с MTP-головой' },
+        { label: 'ai-sage Q6_K', repo: HF + 'ai-sage/GigaChat4-37B-A4B-GGUF', sizeGB: 31.48, engines: ['llama.cpp'], quant: 'Q6_K',
+          q: 'нет замера', note: 'официальная, с MTP-головой' },
+        { label: 'ai-sage Q8_0', repo: HF + 'ai-sage/GigaChat4-37B-A4B-GGUF', sizeGB: 40.74, engines: ['llama.cpp'], quant: 'Q8_0',
+          q: 'почти без потерь', note: 'официальная, с MTP-головой' },
+        { label: 'ai-sage BF16', repo: HF + 'ai-sage/GigaChat4-37B-A4B-GGUF', sizeGB: 76.58, engines: ['llama.cpp'], quant: 'FP16',
+          q: 'без потерь', note: 'официальная, два файла' },
+        { label: 'Xylolabs MLX 4-bit', repo: HF + 'Xylolabs/GigaChat4-37B-A4B-MLX-4bit', sizeGB: 22.29, engines: ['mlx'], mtp: false, quant: 'MLX4',
+          q: 'KL 0,08, первый токен 91 %', note: 'эксперты 4 бит, остальное 8; без MTP' },
+        { label: 'Xylolabs MLX 8-bit', repo: HF + 'Xylolabs/GigaChat4-37B-A4B-MLX-8bit', sizeGB: 39.84, engines: ['mlx'], mtp: false, quant: 'MLX8', rec: 'для Mac от 64 ГБ',
+          q: 'KL 0,012, первый токен 96 %', note: 'без MTP' },
+        { label: 'skyzer4ever MLX 4-bit', repo: HF + 'skyzer4ever/GigaChat4-37B-A4B-MLX-4bit', sizeGB: 21.06, engines: ['mlx'], mtp: false, quant: 'MLX4',
+          q: 'нет замера', note: 'без MTP' },
+        { label: 'skyzer4ever MLX 8-bit', repo: HF + 'skyzer4ever/GigaChat4-37B-A4B-MLX-8bit', sizeGB: 39.73, engines: ['mlx'], mtp: false, quant: 'MLX8',
+          q: 'нет замера', note: 'без MTP' },
+        { label: 'skyzer4ever IQ2_M', repo: HF + 'skyzer4ever/GigaChat4-37B-A4B-imatrix-GGUF', sizeGB: 13.32, engines: ['llama.cpp'], quant: 'IQ2_XXS',
+          q: 'нет замера', note: 'imatrix; для 16–24 ГБ' },
+        { label: 'skyzer4ever IQ3_XXS', repo: HF + 'skyzer4ever/GigaChat4-37B-A4B-imatrix-GGUF', sizeGB: 15.5, engines: ['llama.cpp'], quant: 'IQ3_XXS',
+          q: 'нет замера', note: 'imatrix' },
+        { label: 'skyzer4ever IQ4_XS', repo: HF + 'skyzer4ever/GigaChat4-37B-A4B-imatrix-GGUF', sizeGB: 20.6, engines: ['llama.cpp'], quant: 'IQ4_XS',
+          q: 'нет замера', note: 'imatrix' },
+        { label: 'Xylolabs Q5_K_M', repo: HF + 'Xylolabs/GigaChat4-37B-A4B-GGUF', sizeGB: 27.22, engines: ['llama.cpp'], quant: 'Q5_K_M',
+          q: 'нет замера', note: 'есть и Q4_K_M, Q6_K, Q8_0' },
+        { label: 'necrasov-ilya Mixed20', repo: HF + 'necrasov-ilya/GigaChat4-37B-A4B-Mixed20-GGUF', sizeGB: 21.43, engines: ['llama.cpp'], quant: 'IQ4_XS',
+          q: 'нет замера', note: 'смешанные биты; там же Calibrated 16,7 и 20,1 ГБ' },
+        { label: 'ai-sage FP8 (официальная)', repo: HF + 'ai-sage/GigaChat4-37B-A4B', sizeGB: 41.3, engines: ['vllm'], vendors: ['nvidia', 'amd'], quant: 'Q8_0',
+          q: 'почти без потерь', note: 'SGLang, vLLM; с MTP' },
+      ],
+    },
   };
   // BUILDS[начало имени модели] = { note, how — пояснения для страницы; list — сборки }
   const buildsInfo = model => { const k = Object.keys(BUILDS).find(p => model.name?.startsWith(p)); return k ? BUILDS[k] : null; };
@@ -379,6 +428,7 @@ var LLMCalc = (() => {
     [['Ring-2.6-1T', 'Ling-3.0-flash-VL'], { extCtx: 262144, extHow: 'YaRN ×2 (рецепт карточки)' }],
     [['SmolLM3'], { extCtx: 131072, extHow: 'YaRN ×2 (по карточке, в config.json не включён)' }],
     [['Nemotron 3 Nano', 'Nemotron 3 Super', 'Nemotron 3 Ultra', 'Nemotron 3.5 Lightning'], NEMOTRON_1M],
+    [['Ripple-65B'], { extCtx: 2097152, extHow: 'по config.json', extWarn: CONFIG_ONLY }],
   ];
   for (const [prefixes, v] of CTX) for (const p of prefixes) {
     const hit = MODELS.filter(md => md.name.startsWith(p));
@@ -523,21 +573,27 @@ var LLMCalc = (() => {
   // ssd: true — n-gram/Engram-таблицы (ssdParams) читаются с диска и не занимают память. kv — какие кэши поддерживает.
   // Источники: README и документация движков, проверено 01.11.2026.
   const ALL = ['apple', 'nvidia', 'amd', 'intel', 'qualcomm', 'cpu'];
+  // GigaChat 4 (28.11.2026): поддержка есть в SGLang, в ветках PR vLLM и llama.cpp и в патче mlx-lm от Xylolabs — больше нигде
+  const NO_G4_LLAMA = { model: 'GigaChat4', why: 'GigaChat 4 не знает: в llama.cpp модели ещё нет (PR #32767 не влит)' };
+  const NO_G4 = { model: 'GigaChat4', why: 'поддержка GigaChat 4 не заявлена' };
   const ENGINES = {
     'llama.cpp': { label: 'llama.cpp (llama-server, LM Studio GGUF)', vendors: ALL, modes: ['layers', 'experts'], kv: ['FP16', 'Q8_0', 'Q4_0'],
       fmts: ['gguf', 'any'], mtp: hw => hw.vendor !== 'apple' && !hw.cpuOnly, syncMs: 0.3, eff: (model, v) => macQwen(model, v),
-      caveats: [{ model: 'Qwen3.8-Flash-Next', text: 'в основной ветке модели нет (черновик PR): ветка Unsloth или Strata' }],
+      caveats: [{ model: 'Qwen3.8-Flash-Next', text: 'в основной ветке модели нет (черновик PR): ветка Unsloth или Strata' },
+        { model: 'GigaChat4', text: 'в основной ветке нет: ветка PR #32767 (коммит 0541e50); на свежем master MTP падает' }],
       note: 'Универсальная, любая платформа. Не влезло — слои (-ngl) или эксперты MoE (--n-cpu-moe) уходят в ОЗУ. MTP-головы (--spec-type draft-mtp) с мая 2026; на Mac пока без выигрыша. LM Studio (GGUF) работает на ней же. На Mac с Qwen 3.5–3.8 генерация медленнее MLX: в замерах 0,55–0,8 от него (Metal-ядра линейного внимания). Qwen3.8-Flash-Next в основной ветке пока нет (черновик PR), запускается через Ollama, Strata или ветку Unsloth.' },
-    ollama: { label: 'Ollama', vendors: ALL, modes: ['layers'], kv: ['FP16', 'Q8_0', 'Q4_0'], fmts: ['gguf', 'mlx', 'any'], mtp: () => false, syncMs: 0.3,
+    ollama: { label: 'Ollama', vendors: ALL, unsupported: [NO_G4_LLAMA], modes: ['layers'], kv: ['FP16', 'Q8_0', 'Q4_0'], fmts: ['gguf', 'mlx', 'any'], mtp: () => false, syncMs: 0.3,
       eff: (model, v) => ({ gen: OLLAMA_GEN * (macQwen(model, v)?.gen ?? 1), why: 'в замерах 0,5–1,0 от голого llama.cpp на том же GGUF' + (macQwen(model, v) ? ', и на Mac с Qwen 3.5–3.8 ещё медленнее MLX' : '') }),
       note: 'Самая простая установка, но медленнее голого llama.cpp на том же файле: в замерах 0,5–1,0 от него (внутри старая сборка llama.cpp; на RTX 5090 с Qwen3.8 27B разницы нет, на L40S — вдвое). Слои, которые не влезли, уходят в ОЗУ; эксперты MoE отдельно не выгружает. На Mac есть MLX-режим (превью). MTP не использует; запросы к Qwen3.8 обслуживает по одному.' },
     mlx: { label: 'MLX / MTPLX (только Mac)', vendors: ['apple'], modes: [], ssd: true, kv: ['FP16', 'Q8_0', 'Q4_0'],
       fmts: ['mlx', 'any'], mtp: () => true,
+      caveats: [{ model: 'GigaChat4', mtp: false, text: 'MTPLX 2.12 и штатный mlx-lm модель не знают: mlx-lm 0.32.2 с файлом gigachat4.py от Xylolabs, без MTP' }],
       note: 'Только Mac: mlx-lm 0.32, MTPLX 2.12, LM Studio (движки MLX и oMLX), Ollama (MLX-режим), oMLX, mlx-serve, vllm-mlx. MTPLX использует MTP-голову модели (×1,6–3,0) и держит n-gram-таблицы Qwen3.8-Flash-Next на SSD; обычный mlx-lm грузит их в память.' },
     vllm: { label: 'vLLM / SGLang', vendors: ['nvidia', 'amd', 'intel'], modes: [], usable: 0.9, eff: () => ({ gen: 1.1, why: 'один запрос: в замерах на 10–12 % быстрее llama.cpp' }), kv: ['FP16', 'Q8_0', 'Q4_0', 'TQ3'],
       fmts: ['any', 'fp4', 'gptq'], mtp: () => true,
+      caveats: [{ model: 'GigaChat4', text: 'SGLang — штатно; vLLM — ветка PR #69762' }],
       note: 'Серверная: всё в видеопамяти (занимает 90 %), KV в FP8, NVFP4 или TurboQuant 3 бит, MTP и EAGLE. Выигрывает при многих запросах сразу; при одном запросе на 10–12 % быстрее llama.cpp (Qwen3.8 27B на RTX 4090, 5090, L40S).' },
-    ktrans: { label: 'KTransformers / ik_llama.cpp (CPU + GPU)', vendors: ['nvidia', 'amd'], discreteOnly: true, modes: ['experts'], kv: ['FP16', 'Q8_0'], syncMs: 0.15,
+    ktrans: { label: 'KTransformers / ik_llama.cpp (CPU + GPU)', vendors: ['nvidia', 'amd'], discreteOnly: true, unsupported: [NO_G4], modes: ['experts'], kv: ['FP16', 'Q8_0'], syncMs: 0.15,
       fmts: ['gguf', 'any'], mtp: () => true,
       note: 'Для больших MoE на одной видеокарте: экспертов в ОЗУ считает процессор (AMX, AVX-512), внимание и KV — на видеокарте. MTP у GLM и Qwen 3.5+.' },
     strata: { label: 'Strata (Flash-Next, Qwen3.6, DeepSeek V4.1)', vendors: ['nvidia', 'amd', 'intel', 'apple'], strataOnly: true, minVramGB: 12,
@@ -546,7 +602,7 @@ var LLMCalc = (() => {
     ds4: { label: 'ds4 / DwarfStar (antirez, только DeepSeek V4)', vendors: ['apple'], only: ['DeepSeek V4'], modes: ['ssd'], ssd: true, kv: ['FP16'],
       fmts: ['gguf'], mtp: () => false, ssdHitPower: 0.5,
       note: 'Только Mac (Metal) и только DeepSeek V4 / V4.1 Flash, свои GGUF (antirez/deepseek-v4.1-flash-gguf). Не влезающих экспертов читает с SSD, Engram — тоже с SSD; сервер с API для Claude Code и OpenCode. Замер на M5 Max 128 ГБ: V4.1 Flash Q2 — 13,4 ток/с с подкачкой, V4 Flash Q2 (влезает целиком) — 34–39.' },
-    stream: { label: 'Подкачка с SSD (flash-moe, AirLLM)', vendors: ALL, moeOnly: true, noTables: true, modes: ['ssd'], ssd: true, kv: ['FP16', 'Q8_0', 'Q4_0'],
+    stream: { label: 'Подкачка с SSD (flash-moe, AirLLM)', vendors: ALL, moeOnly: true, unsupported: [NO_G4], noTables: true, modes: ['ssd'], ssd: true, kv: ['FP16', 'Q8_0', 'Q4_0'],
       fmts: ['mlx', 'gguf', 'any'], mtp: () => false,
       note: 'Эксперты MoE читаются с SSD по мере надобности, в памяти только горячие. Запускает модели больше памяти, но это единицы ток/с: для проб, не для работы.' },
   };
@@ -577,6 +633,8 @@ var LLMCalc = (() => {
     if (!e) return 'неизвестная оболочка';
     const v = vendorOfHw(hw);
     if (!e.vendors.includes(v)) return e.vendors.join() === 'apple' ? 'только Mac' : v === 'apple' ? 'не для Mac' : v === 'cpu' ? 'нужна видеокарта' : 'не для этого железа';
+    const un = (e.unsupported ?? []).find(u => model.name?.startsWith(u.model));
+    if (un) return un.why;
     if (e.strataOnly && !model.strata) return 'эту модель не поддерживает';
     if (e.only && !e.only.some(p => model.name?.startsWith(p))) return 'только ' + e.only.join(', ');
     if (e.noTables && model.ssdParams) return 'не умеет n-gram/Engram-таблицы';   // их умеют только Strata, ds4, MTPLX
@@ -711,7 +769,8 @@ var LLMCalc = (() => {
     const mem = memoryNeeded(cfg);
     const usable = usableMemoryBytes(hw) * (e?.usable ?? 1);
     const bytes = bytesPerGeneratedToken(cfg);
-    const mtpGain0 = e && model.mtp && cfg.mtp !== false && e.mtp({ ...hw, vendor: vendorOfHw(hw) }) ? (cfg.mtpGain ?? MTP_GAIN) : 1;
+    const noMtp = (e?.caveats ?? []).some(c => c.mtp === false && model.name?.startsWith(c.model));   // оболочка знает модель, но без MTP
+    const mtpGain0 = e && model.mtp && !noMtp && cfg.mtp !== false && e.mtp({ ...hw, vendor: vendorOfHw(hw) }) ? (cfg.mtpGain ?? MTP_GAIN) : 1;
     const eff = e?.eff?.(model, vendorOfHw(hw)) ?? null;
     const mtpGain = mtpGain0 * (eff?.gen ?? 1);   // дальше множитель скорости: MTP × КПД оболочки
     const gpuBw = hw.bandwidthGBs * 1e9 * BW_EFF;

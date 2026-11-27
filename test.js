@@ -552,6 +552,49 @@ test('окно контекста: родное и расширение (све�
   for (const md of C.MODELS) if (md.extCtx) assert.ok(md.extCtx > md.maxCtx, md.name + ': расширение больше родного окна');
 });
 
+test('обновление 28.11.2026: GigaChat и модели ноября (по config.json)', () => {
+  const M = n => C.MODELS.find(md => md.name.startsWith(n));
+  for (const n of ['GigaChat4 37B-A4B', 'GigaChat4 708B-A41B', 'GigaChat3.5 Ultra 432B', 'GigaChat3.1 Ultra 702B', 'GigaChat3 / 3.1 10B',
+    'Inkling 2 Small', 'Inkling 2 Mini', 'LongCat-2.5', 'Ripple-65B']) assert.ok(M(n), `нет модели ${n}`);
+  assert.ok(M('Kimi K3 ').name.includes('K3.1 Pro'), 'Kimi K3.1 Pro — та же архитектура, что K3');
+  assert.ok(M('Qwen3.5 27B').name.includes('Arete'), 'Nous Arete 27B — дообучение Qwen3.5 27B');
+  const g4 = M('GigaChat4 37B-A4B'), g708 = M('GigaChat4 708B-A41B');
+  // 8 слоёв MLA из 32 (остальные Gated DeltaNet): 8 × 576 × 2 байта = 9216 байт на токен в FP16
+  assert.strictEqual(C.kvBytesPerToken(g4, 16, 4096), 9216);
+  assert.strictEqual(g708.kvLayers, 16);
+  assert.ok(g4.mtp && g708.mtp && M('GigaChat3.5 Ultra').mtp && M('LongCat-2.5').mtp && M('Inkling 2 Small').mtp, 'MTP-головы по config.json');
+  assert.ok(!M('Kimi K3 ').mtp, 'у Kimi K3.1 Pro MTP нет');
+  assert.strictEqual(g4.maxCtx, 1048576);
+  // Inkling 2 Mini: середина (слои 6–17) идёт трижды → 48 проходов, глобальных из них 8
+  const ink = M('Inkling 2 Mini');
+  assert.strictEqual(ink.layers, 48); near(ink.localRatio, 40 / 48, 1e-9, 'доля слоёв с окном');
+  const rip = M('Ripple-65B');
+  assert.strictEqual(rip.active, rip.params, 'Ripple — плотная'); assert.strictEqual(rip.window, 1024);
+});
+
+test('GigaChat 4 на M5 Max 128: где запустится, MTP и сборки', () => {
+  const M = n => C.MODELS.find(md => md.name.startsWith(n));
+  const g4 = M('GigaChat4 37B-A4B'), g708 = M('GigaChat4 708B-A41B');
+  assert.ok(/GigaChat 4/.test(C.engineWhyNot('ollama', g4, m5max128)), 'Ollama GigaChat 4 не знает');
+  assert.ok(/GigaChat 4/.test(C.engineWhyNot('ktrans', g4, rtx5070)), 'KTransformers поддержку не заявлял');
+  assert.strictEqual(C.engineWhyNot('ollama', M('GigaChat3.5 Ultra'), m5max128), null, 'запрет только для GigaChat 4');
+  assert.strictEqual(C.engineWhyNot('mlx', g4, m5max128), null);
+  assert.strictEqual(C.engineWhyNot('vllm', g4, rtx5070), null);
+  const f = C.fit({ model: g4, bpw: 8.5, ctx: 32768, kvBits: 16, engine: 'mlx', promptTokens: 0 }, m5max128);
+  assert.strictEqual(f.status, 'fits');
+  assert.strictEqual(f.mtpGain, 1, 'MLX-сборки без MTP: Xylolabs вырезали голову, MTPLX модель не знает');
+  assert.ok(f.genTps > 40 && f.genTps < 120, `8 бит, 4B активных: ${f.genTps}`);
+  assert.strictEqual(C.fit({ model: g708, bpw: 2.06, ctx: 32768, kvBits: 16, engine: 'mlx', promptTokens: 0 }, m5max128).status, 'nofit',
+    '708B не влезает в 128 ГБ даже в 2 бита');
+  const b = C.buildsFor(g4);
+  assert.ok(b.length >= 10, `сборок ${b.length}`);
+  near(C.buildBpw(g4, b.find(x => x.label === 'ai-sage Q4_K_M')), 23.25 * 8 / 38.26, 0.01, 'бит на вес из размера файла');
+  const rows = C.compareBuilds(g4, m5max128, { kvBits: 16, ctxs: [32768] });
+  const x8 = rowOf(rows, 'Xylolabs MLX 8-bit');
+  assert.strictEqual(x8.engine, 'mlx'); assert.strictEqual(x8.runs[0].fit.status, 'fits');
+  assert.strictEqual(rowOf(rows, 'ai-sage FP8 (официальная)').engine, null, 'FP8 — для видеокарт');
+});
+
 let failed = 0;
 for (const t of tests) {
   try { t.fn(); console.log('  ok   ' + t.name); }
