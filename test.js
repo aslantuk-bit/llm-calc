@@ -572,6 +572,25 @@ test('обновление 28.11.2026: GigaChat и модели ноября (п
   assert.strictEqual(rip.active, rip.params, 'Ripple — плотная'); assert.strictEqual(rip.window, 1024);
 });
 
+test('обновление 02.12.2026: Raon-1 mini, Hy4-flash, Ling-3.2-air, Maxwell-V1-Flash, Hy-MT3 (по config.json)', () => {
+  const M = n => C.MODELS.find(md => md.name.startsWith(n));
+  for (const n of ['Raon-1 mini', 'Hy4-flash', 'Ling-3.2-air', 'Maxwell-V1-Flash', 'Hy-MT3-30B-A3B']) assert.ok(M(n), `нет модели ${n}`);
+  // Raon: MLA только в 7 слоях из 25 (mla_layers), остальные — линейное внимание RDA: 7 × 576 × 2 = 8064 байт
+  const raon = M('Raon-1 mini');
+  assert.strictEqual(C.kvBytesPerToken(raon, 16, 4096), 8064);
+  near(raon.active / raon.params, 4.3 / 28.8, 1e-9, 'Raon 28.8B-A4.3B');
+  // Hy4-flash: MLA во всех 42 слоях, 30 из них — окно 512; Engram 63,5B уходит на SSD
+  const hy4 = M('Hy4-flash');
+  assert.strictEqual(C.kvBytesPerToken(hy4, 16, 4096), 1152 * (12 + 30 * 512 / 4096));
+  near(hy4.ssdParams, 63.5e9, 1, 'Engram Hy4'); assert.strictEqual(hy4.maxCtx, 1048576);
+  // Ling-3.2-air: та же схема, что у Ling-3.0-flash-VL (MLA в каждом 6-м слое), но родное окно 256K и MTP
+  const ling = M('Ling-3.2-air');
+  assert.strictEqual(ling.kvLayers, 7); assert.strictEqual(ling.maxCtx, 262144); assert.ok(ling.mtp, 'MTP у Ling-3.2-air');
+  const mx = M('Maxwell-V1-Flash');
+  assert.strictEqual(mx.maxCtx, 262144, 'по карточке 256K'); assert.strictEqual(mx.extCtx, 524288); assert.ok(mx.mtp);
+  assert.strictEqual(C.kvBytesPerToken(M('Hy-MT3-30B-A3B'), 16, 4096), 2 * 48 * 4 * 128 * 2);
+});
+
 test('GigaChat 4 на M5 Max 128: где запустится, MTP и сборки', () => {
   const M = n => C.MODELS.find(md => md.name.startsWith(n));
   const g4 = M('GigaChat4 37B-A4B'), g708 = M('GigaChat4 708B-A41B');

@@ -347,6 +347,9 @@ var LLMCalc = (() => {
   m('Китайские MoE', 'MiMo-V2.6-Pro 1T-A42B (MoE)', 1024, 42, 70, 8, 160, 6144, 1048576, { ...SW(128, 6/7), note: 'K 192 + V 128' });
   m('Китайские MoE', 'Ring-2.6-1T 1T-A63B (MoE, MLA)', 1000, 63, 80, 1, 576, 8192, 131072, MLA);
   m('Китайские MoE', 'Hunyuan-A13B 80B (MoE)', 80, 13, 32, 8, 128, 4096, 262144);
+  // Tencent Hy4-flash (26.11.2026): MLA во всех слоях, 12 из 42 — разрежённое DSA, 30 — окно 512; Engram 63,5B (n-граммы)
+  m('Китайские MoE', 'Hy4-flash 220B-A12B (MoE, MLA, Engram 64B)', 220, 12, 42, 1, 576, 3072, 1048576, { ...MLA, ...SW(512, 30/42), ssdParams: 63.5 * B, note: 'из них 63,5B — Engram-таблицы; текст и картинки на входе; DSA читает 2048 токенов, кэш хранится весь; лицензия Tencent Hy' });
+  m('Китайские MoE', 'Hy-MT3-30B-A3B (MoE, перевод)', 30.06, 3, 48, 4, 128, 2048, 262144, { note: 'переводческая модель Tencent (24.11.2026), есть ещё плотные 1.8B и 7B' });
   m('Китайские MoE', 'ERNIE 4.5 21B-A3B (MoE)', 21, 3, 28, 4, 128, 2560, 131072);
   m('Китайские MoE', 'ERNIE 4.5 300B-A47B (MoE)', 300, 47, 54, 8, 128, 8192, 131072);
   m('Китайские MoE', 'Seed-OSS 36B',      36,   36,   64, 8,  128, 5120,  524288);
@@ -355,12 +358,12 @@ var LLMCalc = (() => {
   // LongCat-2.5 (Meituan, 04.11.2026): 768 экспертов + 128 «нулевых» (пропуск), поэтому активных в среднем 48B
   m('Китайские MoE', 'LongCat-2.5 1.6T-A48B (MoE, MLA)', 1780, 48, 38, 1, 576, 8192, 524288, { ...MLA, note: '1,78T по счётчику Hugging Face (с энкодером зрения и MTP); DSA, кэш хранится весь' });
   // --- NVIDIA Nemotron 3 (гибрид Mamba-2 + MoE, внимание лишь в части слоёв)
-  m('NVIDIA', 'Nemotron 3 Nano 30B-A3B',  31.6, 3.5,  52, 2,  128, 2688,  262144, { kvLayers: 6 });
-  m('NVIDIA', 'Nemotron 3 Super 120B-A12B', 120, 12,  88, 2,  128, 4096,  262144, { kvLayers: 9 });
-  m('NVIDIA', 'Nemotron 3 Ultra 550B-A55B', 550, 55,  128, 2, 128, 8192,  262144, { kvLayers: 16 });
-  m('NVIDIA', 'Nemotron 3.5 Lightning 30B-A3B', 31.6, 3, 52, 2, 128, 2688, 262144, { kvLayers: 6 });
-  m('NVIDIA', 'Nemotron 3.5 Bolt 74B-A9B',  74.9, 9,  88, 2,  128, 4096,  262144, { kvLayers: 8 });
-  m('NVIDIA', 'Nemotron 3.5 Super VL 120B-A12B', 124.5, 12, 88, 2, 128, 4096, 1048576, { kvLayers: 8 });
+  m('NVIDIA', 'Nemotron 3 Nano 30B-A3B (MoE, гибрид)',  31.6, 3.5,  52, 2,  128, 2688,  262144, { kvLayers: 6 });
+  m('NVIDIA', 'Nemotron 3 Super 120B-A12B (MoE, гибрид)', 120, 12,  88, 2,  128, 4096,  262144, { kvLayers: 9 });
+  m('NVIDIA', 'Nemotron 3 Ultra 550B-A55B (MoE, гибрид)', 550, 55,  128, 2, 128, 8192,  262144, { kvLayers: 16 });
+  m('NVIDIA', 'Nemotron 3.5 Lightning 30B-A3B (MoE, гибрид)', 31.6, 3, 52, 2, 128, 2688, 262144, { kvLayers: 6 });
+  m('NVIDIA', 'Nemotron 3.5 Bolt 74B-A9B (MoE, гибрид)',  74.9, 9,  88, 2,  128, 4096,  262144, { kvLayers: 8 });
+  m('NVIDIA', 'Nemotron 3.5 Super VL 120B-A12B (MoE, гибрид)', 124.5, 12, 88, 2, 128, 4096, 1048576, { kvLayers: 8 });
   // Dory: 36 блоков внимания, середина (20 из них) проходится дважды со своим кэшем на каждый проход → 56 слоёв KV
   m('NVIDIA', 'Nemotron-Labs Dory 4B (петля)', 4, 4, 56, 4, 256, 2560, 262144, { ...SW(1024, 3/4), note: 'середина модели идёт дважды: генерация медленнее оценки примерно на треть' });
   // --- Poolside
@@ -375,6 +378,11 @@ var LLMCalc = (() => {
   // Mini — петля: слои 6–17 проходятся трижды (loop_config), 24 слоя дают 48 проходов; кэш на каждый проход — как у Dory
   m('Прочие MoE', 'Inkling 2 Mini 26B-A3.4B (MoE, петля)', 26.4, 5.4, 48, 8, 128, 2304, 1048576, { ...SW(1024, 40/48), note: 'середина модели идёт трижды: активных с повторами 5,4B (по карточке)' });
   m('Прочие MoE', 'Ling-3.0-flash-VL 124B-A5.5B (MoE, гибрид, MLA)', 124, 5.5, 42, 1, 576, 2560, 131072, { ...MLA, kvLayers: 7 });
+  m('Прочие MoE', 'Ling-3.2-air 124B-A5.5B (MoE, гибрид, MLA)', 127.9, 5.5, 42, 1, 576, 2560, 262144, { ...MLA, kvLayers: 7, note: 'линейное внимание KDA, MLA в каждом 6-м слое; 127,9B по счётчику Hugging Face (с энкодером зрения); лицензия MIT' });
+  // KRAFTON Raon-1 mini (24–27.11.2026): линейное внимание RDA в 18 слоях, MLA в 7 (rda_config.mla_layers)
+  m('Прочие MoE', 'Raon-1 mini 28.8B-A4.3B (MoE, гибрид, MLA)', 28.8, 4.3, 25, 1, 576, 2560, 262144, { ...MLA, kvLayers: 7, note: 'обучена с нуля, сильна в корейском; веса MXFP8 и NVFP4; Apache 2.0' });
+  // Maxwell-V1-Flash: блочно-разрежённое GQA во всех слоях (16 блоков по 128 + окно 1024), кэш хранится весь
+  m('Прочие MoE', 'Maxwell-V1-Flash 37B-A3B (MoE)', 36.8, 3.4, 45, 4, 128, 2048, 262144, { note: '3B активных без embeddings (3,4B с выходным слоем); блочно-разрежённое внимание, кэш хранится целиком; упор на языки Юго-Восточной Азии' });
   // --- Cohere
   m('Cohere', 'Command R 35B',            35,   35,   40, 8,  128, 8192,  131072);
   m('Cohere', 'Command R+ 104B',          104,  104,  64, 8,  128, 12288, 131072);
@@ -401,7 +409,7 @@ var LLMCalc = (() => {
   // MTP-голова в config.json (num_nextn_predict_layers, mtp_num_hidden_layers, num_mtp_modules) — проверено 01.11.2026
   const MTP_PREFIXES = ['Qwen3.5 ', 'Qwen3.8 27B', 'Qwen3.8-Flash-Next', 'DeepSeek V3', 'DeepSeek V4', 'GLM-4.5', 'GLM-5',
     'MiniMax-M2', 'MiniMax-M3 ', 'MiMo-V2.6-Flash', 'Step 3.5', 'Step 5', 'Nemotron 3 Super', 'Nemotron 3 Ultra',
-    'Nemotron 3.5 Lightning', 'Nemotron 3.5 Super VL', 'GigaChat', 'Inkling 2', 'LongCat-2.5'];
+    'Nemotron 3.5 Lightning', 'Nemotron 3.5 Super VL', 'GigaChat', 'Inkling 2', 'LongCat-2.5', 'Ling-3.2-air', 'Maxwell-V1-Flash'];
   // Модели, под которые написан Strata (README, docs/MODELS.md, 31.10.2026)
   const STRATA_PREFIXES = ['Qwen3.8-Flash-Next', 'Qwen3.5 27B / Qwen3.6', 'Qwen3.5 35B-A3B / Qwen3.6', 'DeepSeek V4.1 Flash'];
   // Готовые сборки на Hugging Face для моделей, у которых их много и они заметно различаются.
@@ -611,6 +619,7 @@ var LLMCalc = (() => {
     [['SmolLM3'], { extCtx: 131072, extHow: 'YaRN ×2 (по карточке, в config.json не включён)' }],
     [['Nemotron 3 Nano', 'Nemotron 3 Super', 'Nemotron 3 Ultra', 'Nemotron 3.5 Lightning'], NEMOTRON_1M],
     [['Ripple-65B'], { extCtx: 2097152, extHow: 'по config.json', extWarn: CONFIG_ONLY }],
+    [['Maxwell-V1-Flash'], { extCtx: 524288, extHow: 'по config.json', extWarn: CONFIG_ONLY }],
   ];
   for (const [prefixes, v] of CTX) for (const p of prefixes) {
     const hit = MODELS.filter(md => md.name.startsWith(p));
