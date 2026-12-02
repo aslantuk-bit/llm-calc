@@ -591,6 +591,26 @@ test('обновление 02.12.2026: Raon-1 mini, Hy4-flash, Ling-3.2-air, Max
   assert.strictEqual(C.kvBytesPerToken(M('Hy-MT3-30B-A3B'), 16, 4096), 2 * 48 * 4 * 128 * 2);
 });
 
+test('поддержка моделей 02.12.2026 в llama.cpp и MLX', () => {
+  const M = n => C.MODELS.find(md => md.name.startsWith(n));
+  const mac = { ...C.HARDWARE.find(h => h.name.includes('Mac Studio · M5 Max 40')), memGB: 128 };
+  const rtx = C.HARDWARE.find(h => h.name.includes('RTX 5090'));
+  const mx = M('Maxwell-V1-Flash'), hy4 = M('Hy4-flash'), ling = M('Ling-3.2-air'), raon = M('Raon-1 mini'), mt3 = M('Hy-MT3');
+  // Maxwell: в llama.cpp — только PR #32643 / патч AtomicChat (оговорка), под MLX переноса нет
+  assert.ok(C.engineWhyNot('mlx', mx, mac), 'Maxwell под MLX не запускается');
+  assert.strictEqual(C.engineWhyNot('llama.cpp', mx, rtx), null);
+  const cav = (e, md) => (C.ENGINES[e].caveats ?? []).find(c => md.name.startsWith(c.model));
+  for (const md of [mx, hy4, raon]) assert.ok(cav('llama.cpp', md), `оговорка llama.cpp: ${md.name}`);
+  for (const md of [hy4, raon, ling, mt3]) assert.ok(cav('mlx', md), `оговорка MLX: ${md.name}`);
+  // Hy4-flash под MLX: файл модели из сборки грузит Engram-таблицы в память, а не на SSD
+  const memMlx = C.memoryNeeded({ model: hy4, bpw: 4.5, ctx: 0, kvBits: 16, engine: 'mlx' });
+  assert.strictEqual(memMlx.ssd, 0); near(memMlx.weights, 220e9 * 4.5 / 8, 1, 'Hy4 MLX: таблицы в памяти');
+  // Ling-3.2-air: mlx-lm MTP-голову не использует, llama.cpp на CUDA — использует
+  const cfg = { model: ling, bpw: 4.5, ctx: 8192, kvBits: 16 };
+  assert.strictEqual(C.fit({ ...cfg, engine: 'mlx' }, mac).mtpGain, 1);
+  assert.strictEqual(C.fit({ ...cfg, engine: 'llama.cpp' }, { ...rtx, memGB: 96 }).mtpGain, C.MTP_GAIN);
+});
+
 test('GigaChat 4 на M5 Max 128: где запустится, MTP и сборки', () => {
   const M = n => C.MODELS.find(md => md.name.startsWith(n));
   const g4 = M('GigaChat4 37B-A4B'), g708 = M('GigaChat4 708B-A41B');

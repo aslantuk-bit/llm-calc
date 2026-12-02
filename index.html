@@ -767,18 +767,27 @@ var LLMCalc = (() => {
   // GigaChat 4 (28.11.2026): поддержка есть в SGLang, в ветках PR vLLM и llama.cpp и в патче mlx-lm от Xylolabs — больше нигде
   const NO_G4_LLAMA = { model: 'GigaChat4', why: 'GigaChat 4 не знает: в llama.cpp модели ещё нет (PR #32767 не влит)' };
   const NO_G4 = { model: 'GigaChat4', why: 'поддержка GigaChat 4 не заявлена' };
+  // Модели конца ноября 2026 (проверено по исходникам llama.cpp master, mlx-lm main и карточкам сборок 02.12.2026)
+  const NO_MAXWELL_MLX = { model: 'Maxwell-V1-Flash', why: 'под MLX переноса нет: ни в mlx-lm, ни в сборках на Hugging Face' };
   const ENGINES = {
     'llama.cpp': { label: 'llama.cpp (llama-server, LM Studio GGUF)', vendors: ALL, modes: ['layers', 'experts'], kv: ['FP16', 'Q8_0', 'Q4_0'],
       fmts: ['gguf', 'any'], mtp: hw => hw.vendor !== 'apple' && !hw.cpuOnly, syncMs: 0.3, eff: (model, v) => macQwen(model, v),
       caveats: [{ model: 'Qwen3.8-Flash-Next', text: 'в основной ветке модели нет (черновик PR): ветка Unsloth или Strata' },
-        { model: 'GigaChat4', text: 'в основной ветке нет: ветка PR #32767 (коммит 0541e50); на свежем master MTP падает' }],
+        { model: 'GigaChat4', text: 'в основной ветке нет: ветка PR #32767 (коммит 0541e50); на свежем master MTP падает' },
+        { model: 'Hy4-flash', text: 'в основной ветке с 25.11.2026 (PR #32960): только текст, энкодер зрения и черновик DFly2 не переносятся; Engram-таблицы в памяти' },
+        { model: 'Raon-1 mini', text: 'в основной ветке с 25.11.2026 (PR #32176): нужна сборка не старше этой даты' },
+        { model: 'Maxwell-V1-Flash', text: 'в основной ветке нет: PR #32643 не влит, GGUF от AtomicChat идут со своим патчем (maxwell-moe-port.patch)' }],
       note: 'Универсальная, любая платформа. Не влезло — слои (-ngl) или эксперты MoE (--n-cpu-moe) уходят в ОЗУ. MTP-головы (--spec-type draft-mtp) с мая 2026; на Mac пока без выигрыша. LM Studio (GGUF) работает на ней же. На Mac с Qwen 3.5–3.8 генерация медленнее MLX: в замерах 0,55–0,8 от него (Metal-ядра линейного внимания). Qwen3.8-Flash-Next в основной ветке пока нет (черновик PR), запускается через Ollama, Strata или ветку Unsloth.' },
     ollama: { label: 'Ollama', vendors: ALL, unsupported: [NO_G4_LLAMA], modes: ['layers'], kv: ['FP16', 'Q8_0', 'Q4_0'], fmts: ['gguf', 'mlx', 'any'], mtp: () => false, syncMs: 0.3,
       eff: (model, v) => ({ gen: OLLAMA_GEN * (macQwen(model, v)?.gen ?? 1), why: 'в замерах 0,5–1,0 от голого llama.cpp на том же GGUF' + (macQwen(model, v) ? ', и на Mac с Qwen 3.5–3.8 ещё медленнее MLX' : '') }),
       note: 'Самая простая установка, но медленнее голого llama.cpp на том же файле: в замерах 0,5–1,0 от него (внутри старая сборка llama.cpp; на RTX 5090 с Qwen3.8 27B разницы нет, на L40S — вдвое). Слои, которые не влезли, уходят в ОЗУ; эксперты MoE отдельно не выгружает. На Mac есть MLX-режим (превью). MTP не использует; запросы к Qwen3.8 обслуживает по одному.' },
-    mlx: { label: 'MLX / MTPLX (только Mac)', vendors: ['apple'], modes: [], ssd: true, kv: ['FP16', 'Q8_0', 'Q4_0'],
+    mlx: { label: 'MLX / MTPLX (только Mac)', vendors: ['apple'], unsupported: [NO_MAXWELL_MLX], modes: [], ssd: true, kv: ['FP16', 'Q8_0', 'Q4_0'],
       fmts: ['mlx', 'any'], mtp: () => true,
-      caveats: [{ model: 'GigaChat4', mtp: false, text: 'MTPLX 2.12 и штатный mlx-lm модель не знают: mlx-lm 0.32.2 с файлом gigachat4.py от Xylolabs, без MTP' }],
+      caveats: [{ model: 'GigaChat4', mtp: false, text: 'MTPLX 2.12 и штатный mlx-lm модель не знают: mlx-lm 0.32.2 с файлом gigachat4.py от Xylolabs, без MTP' },
+        { model: 'Hy4-flash', ssd: false, text: 'в mlx-lm модели нет: mlx-lm 0.32.2 с --trust-remote-code и файлом hy_v4_flash.py из сборки (nace-ai); Engram-таблицы грузятся в память' },
+        { model: 'Hy-MT3', text: 'в mlx-lm модели нет: mlx-lm 0.32.2 с --trust-remote-code (файл модели в сборке netprojects)' },
+        { model: 'Raon-1 mini', text: 'в mlx-lm пока нет (PR #2015 не влит): форк KRAFTON (сборка KRAFTON/Raon-1-mini-mlx) или mlx-vlm' },
+        { model: 'Ling-3.2-air', mtp: false, text: 'mlx-lm (bailing_moe_v3) берёт только текстовую сборку с переложенным MLA (digiflow/Ling-3.2-air-mlx) и MTP не использует; MTP — в mlx-serve (PR)' }],
       note: 'Только Mac: mlx-lm 0.32, MTPLX 2.12, LM Studio (движки MLX и oMLX), Ollama (MLX-режим), oMLX, mlx-serve, vllm-mlx. MTPLX использует MTP-голову модели (×1,6–3,0) и держит n-gram-таблицы Qwen3.8-Flash-Next на SSD; обычный mlx-lm грузит их в память.' },
     vllm: { label: 'vLLM / SGLang', vendors: ['nvidia', 'amd', 'intel'], modes: [], usable: 0.9, eff: () => ({ gen: 1.1, why: 'один запрос: в замерах на 10–12 % быстрее llama.cpp' }), kv: ['FP16', 'Q8_0', 'Q4_0', 'TQ3'],
       fmts: ['any', 'fp4', 'gptq'], mtp: () => true,
@@ -897,7 +906,8 @@ var LLMCalc = (() => {
   // cfg.ssd — переопределение для конкретной сборки (MLX-сборка без вынесенных таблиц грузит их в память)
   // tablesBytes — размер файла таблиц у сборки, где они квантованы отдельно; bpw тогда — только основной части
   function memoryNeeded({ model, bpw, ctx, kvBits, engine, ssd, tablesBytes }) {
-    const toSsd = !!(ssd ?? (engine && ENGINES[engine]?.ssd)) && !!model.ssdParams;
+    const cav = engine ? (ENGINES[engine]?.caveats ?? []).find(c => c.ssd != null && model.name?.startsWith(c.model)) : null;
+    const toSsd = !!(ssd ?? cav?.ssd ?? (engine && ENGINES[engine]?.ssd)) && !!model.ssdParams;   // оговорка ssd: false — таблицы в памяти
     const onSsd = toSsd ? model.ssdParams : 0;
     const tables = tablesBytes != null && model.ssdParams ? tablesBytes : null;
     const weights = tables != null ? weightsBytes(model.params - model.ssdParams, bpw) + (toSsd ? 0 : tables) : weightsBytes(model.params - onSsd, bpw);
