@@ -611,6 +611,42 @@ test('поддержка моделей 02.12.2026 в llama.cpp и MLX', () => {
   assert.strictEqual(C.fit({ ...cfg, engine: 'llama.cpp' }, { ...rtx, memGB: 96 }).mtpGain, C.MTP_GAIN);
 });
 
+test('обновление 04.12.2026: Qwen4-35B-A3B, Xing4.1-Preview, Amazon Ergo, flint-v1.1, EKA-1 (по config.json)', () => {
+  const M = n => C.MODELS.find(md => md.name.startsWith(n));
+  for (const n of ['Qwen4-35B-A3B', 'Xing4.1-Preview', 'Amazon Ergo', 'flint-v1.1', 'EKA-1', 'Qwen3.5 4B / DR-Tulu2-4B']) assert.ok(M(n), `нет модели ${n}`);
+  // Qwen4: полное внимание в 10 слоях из 40 (2 KV-головы по 256), n-gram 20,48B на SSD, MTP, окно 1M родное
+  const q4 = M('Qwen4-35B');
+  assert.strictEqual(C.kvBytesPerToken(q4, 16, 4096), 10 * 2 * 2 * 256 * 2);
+  near(q4.ssdParams, 20.48e9, 1, 'n-gram Qwen4'); assert.ok(q4.mtp, 'MTP у Qwen4'); assert.strictEqual(q4.maxCtx, 1048576);
+  // Xing4.1: MLA во всех 45 слоях, MTP
+  const xing = M('Xing4.1');
+  assert.strictEqual(C.kvBytesPerToken(xing, 16, 4096), 45 * 576 * 2); assert.ok(xing.mtp);
+  // Ergo: окно 512 в 48 слоях из 64, GQA 8 × 128
+  const ergo = M('Amazon Ergo');
+  assert.strictEqual(C.kvBytesPerToken(ergo, 16, 4096), 2 * 8 * 128 * 2 * (16 + 48 * 512 / 4096)); assert.ok(!ergo.mtp);
+  // flint: окно 513 в 35 слоях из 49
+  const flint = M('flint-v1.1');
+  near(C.kvBytesPerToken(flint, 16, 4096), 2 * 4 * 128 * 2 * (14 + 35 * 513 / 4096), 1e-6, 'KV flint');
+  // EKA-1: MLA 256+64 только в 6 слоях из 52
+  const eka = M('EKA-1');
+  assert.strictEqual(C.kvBytesPerToken(eka, 16, 4096), 6 * 320 * 2); assert.ok(eka.mtp);
+});
+
+test('поддержка моделей 04.12.2026 в llama.cpp и MLX', () => {
+  const M = n => C.MODELS.find(md => md.name.startsWith(n));
+  const mac = { ...C.HARDWARE.find(h => h.name.includes('Mac Studio · M5 Max 40')), memGB: 128 };
+  const rtx = C.HARDWARE.find(h => h.name.includes('RTX 5090'));
+  const eka = M('EKA-1'), ergo = M('Amazon Ergo'), q4 = M('Qwen4-35B'), flint = M('flint-v1.1');
+  assert.ok(C.engineWhyNot('llama.cpp', eka, rtx), 'EKA-1 в llama.cpp нет');
+  assert.ok(C.engineWhyNot('mlx', eka, mac), 'EKA-1 под MLX нет');
+  assert.ok(C.engineWhyNot('mlx', ergo, mac), 'Ergo под MLX нет');
+  assert.strictEqual(C.engineWhyNot('llama.cpp', q4, rtx), null);
+  assert.strictEqual(C.engineWhyNot('mlx', q4, mac), null);
+  assert.strictEqual(C.engineWhyNot('mlx', flint, mac), null);
+  const cav = (e, md) => (C.ENGINES[e].caveats ?? []).find(c => md.name.startsWith(c.model));
+  assert.ok(cav('llama.cpp', q4) && cav('mlx', q4) && cav('mlx', M('Xing4.1')) && cav('llama.cpp', ergo));
+});
+
 test('GigaChat 4 на M5 Max 128: где запустится, MTP и сборки', () => {
   const M = n => C.MODELS.find(md => md.name.startsWith(n));
   const g4 = M('GigaChat4 37B-A4B'), g708 = M('GigaChat4 708B-A41B');
