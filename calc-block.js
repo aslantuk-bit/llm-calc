@@ -377,6 +377,37 @@ var LLMCalc = (() => {
           q: 'FP4 + FP8 во внимании', note: 'только Blackwell' },
       ],
     },
+    'Qwen4-35B': {
+      note: 'Размеры — из списков файлов на Hugging Face (04.12.2026); бит на вес = размер × 8 ÷ 56,8 млрд, n-gram-таблицы в счёте (у oQ-сборок таблицы 4-бит, бит — по основной части). Замеров качества у сборок пока нет.',
+      howTitle: 'Откуда сборки и где они запускаются',
+      how: 'Qwen выложила BF16 (113 ГБ) и FP8 (60 ГБ). Mac: MTPLX 2.13 и mlx-lm модель не знают (qwen4_exp в mlx-lm — это Flash-Next). Сборки mlx-community oQ3e/oQ4e/oQ6e-mtp запускает oMLX 0.8.5: n-gram-таблицы (12,8–17,9 ГБ) можно держать на SSD (настройка SSD N-gram Offload), MTP работает. Обычные mlx-community 3/4/6 бит и частная 8-битная — через mlx-vlm, без MTP и без видео, таблицы в памяти. GGUF: llama.cpp с 03.12.2026 (PR #33626), MTP — отдельный файл 1,3–3,8 ГБ (на Mac ускорения не даёт), энкодер зрения — mmproj 0,9 ГБ; на Mac llama.cpp с этой архитектурой (линейное внимание) медленнее MLX. NVIDIA: FP8 официальная и NVFP4 — vLLM, SGLang.',
+      list: [
+        { label: 'MLX oQ3e-mtp', repo: HF + 'mlx-community/Qwen4-35B-A3B-oQ3e-mtp', sizeGB: 30.86, tablesGB: 12.8, engines: ['mlx'], ssd: true, quant: 'Q3_K_M',
+          q: 'нет замера', note: 'смешанные 3 бита, MTP; с таблицами на SSD в памяти 18 ГБ; oMLX' },
+        { label: 'MLX oQ4e-mtp', repo: HF + 'mlx-community/Qwen4-35B-A3B-oQ4e-mtp', sizeGB: 35.22, tablesGB: 12.8, engines: ['mlx'], ssd: true, quant: 'MLX4', rec: 'быстрая для Mac',
+          q: 'нет замера', note: 'смешанные 4 бита, MTP; с таблицами на SSD в памяти 22,4 ГБ; oMLX' },
+        { label: 'MLX oQ6e-mtp', repo: HF + 'mlx-community/Qwen4-35B-A3B-oQ6e-mtp', sizeGB: 48.72, tablesGB: 17.9, engines: ['mlx'], ssd: true, quant: 'Q6_K', rec: 'качество для Mac',
+          q: 'нет замера', note: '6 бит, MTP; с таблицами на SSD в памяти 30,8 ГБ; oMLX' },
+        { label: 'MLX 4-bit (mlx-community)', repo: HF + 'mlx-community/Qwen4-35B-A3B-4bit', sizeGB: 32.15, engines: ['mlx'], ssd: false, mtp: false, quant: 'MLX4',
+          q: 'ровно 4 бит', note: 'mlx-vlm: текст и картинки, без MTP и видео' },
+        { label: 'MLX 6-bit (mlx-community)', repo: HF + 'mlx-community/Qwen4-35B-A3B-6bit', sizeGB: 46.03, engines: ['mlx'], ssd: false, mtp: false, quant: 'Q6_K',
+          q: 'ровно 6 бит', note: 'mlx-vlm, без MTP' },
+        { label: 'MLX 8-bit (cguldogan)', repo: HF + 'cguldogan/Qwen4-35B-A3B-8bit', sizeGB: 59.88, engines: ['mlx'], ssd: false, mtp: false, quant: 'MLX8',
+          q: 'почти без потерь', note: 'частная сборка mlx-vlm, без MTP' },
+        { label: 'Unsloth UD-IQ3_XXS', repo: HF + 'unsloth/Qwen4-35B-A3B-GGUF', sizeGB: 28.74, engines: ['llama.cpp', 'ollama'], quant: 'IQ3_XXS', q: 'нет замера', note: '' },
+        { label: 'Unsloth UD-Q4_K_XL', repo: HF + 'unsloth/Qwen4-35B-A3B-GGUF', sizeGB: 36.24, engines: ['llama.cpp', 'ollama'], quant: 'UD_Q4', rec: 'лучший GGUF 4 бит',
+          q: 'нет замера', note: 'MTP — отдельный файл 2 ГБ' },
+        { label: 'ggml-org Q4_K_M', repo: HF + 'ggml-org/Qwen4-35B-A3B-GGUF', sizeGB: 36.01, engines: ['llama.cpp', 'ollama'], quant: 'Q4_K_M', q: 'нет замера', note: 'от разработчиков llama.cpp' },
+        { label: 'Unsloth UD-Q5_K_XL', repo: HF + 'unsloth/Qwen4-35B-A3B-GGUF', sizeGB: 43.2, engines: ['llama.cpp', 'ollama'], quant: 'Q5_K_M', q: 'нет замера', note: '' },
+        { label: 'Unsloth UD-Q6_K_XL', repo: HF + 'unsloth/Qwen4-35B-A3B-GGUF', sizeGB: 52.21, engines: ['llama.cpp', 'ollama'], quant: 'Q6_K', q: 'нет замера', note: '' },
+        { label: 'Unsloth Q8_0', repo: HF + 'unsloth/Qwen4-35B-A3B-GGUF', sizeGB: 59.99, engines: ['llama.cpp', 'ollama'], quant: 'Q8_0', q: 'почти без потерь', note: '' },
+        { label: 'Unsloth UD-Q8_K_XL', repo: HF + 'unsloth/Qwen4-35B-A3B-GGUF', sizeGB: 62.29, engines: ['llama.cpp', 'ollama'], quant: 'Q8_0', q: 'почти без потерь', note: 'чувствительные слои в 16 бит' },
+        { label: 'RadixArk NVFP4', repo: HF + 'RadixArk/Qwen4-35B-A3B-NVFP4', sizeGB: 46.88, engines: ['vllm'], vendors: ['nvidia'], quant: 'NVFP4',
+          q: 'FP4 с калибровкой', note: 'Blackwell (RTX 50, GB10)' },
+        { label: 'Qwen официальная FP8', repo: HF + 'Qwen/Qwen4-35B-A3B-FP8', sizeGB: 60.17, engines: ['vllm'], vendors: ['nvidia', 'amd'], quant: 'Q8_0',
+          q: 'оригинал', note: 'одна карта от 80 ГБ' },
+      ],
+    },
     'GigaChat4 37B': {
       note: 'Размеры — из списков файлов на Hugging Face (28.11.2026); бит на вес = размер × 8 ÷ 38,3 млрд (в GGUF и FP8 входит MTP-голова, в MLX-сборках её нет). Качество MLX — расхождение с BF16 по замеру Xylolabs (KL и совпадение первого токена); у остальных сборок замеров нет.',
       howTitle: 'Откуда сборки и где они запускаются',
@@ -611,7 +642,7 @@ var LLMCalc = (() => {
         { model: 'Amazon Ergo', text: 'в основной ветке с 02.12.2026 (PR #33485)' }],
       note: 'Универсальная, любая платформа. Не влезло — слои (-ngl) или эксперты MoE (--n-cpu-moe) уходят в ОЗУ. MTP-головы (--spec-type draft-mtp) с мая 2026; на Mac пока без выигрыша. LM Studio (GGUF) работает на ней же. На Mac с Qwen 3.5–3.8 генерация медленнее MLX: в замерах 0,55–0,8 от него (Metal-ядра линейного внимания). Qwen3.8-Flash-Next в основной ветке пока нет (черновик PR), запускается через Ollama, Strata или ветку Unsloth.' },
     ollama: { label: 'Ollama', vendors: ALL, unsupported: [NO_G4_LLAMA, NO_EKA], modes: ['layers'], kv: ['FP16', 'Q8_0', 'Q4_0'], fmts: ['gguf', 'mlx', 'any'], mtp: () => false, syncMs: 0.3,
-      eff: (model, v) => ({ gen: OLLAMA_GEN * (macQwen(model, v)?.gen ?? 1), why: 'в замерах 0,5–1,0 от голого llama.cpp на том же GGUF' + (macQwen(model, v) ? ', и на Mac с Qwen 3.5–3.8 ещё медленнее MLX' : '') }),
+      eff: (model, v) => ({ gen: OLLAMA_GEN * (macQwen(model, v)?.gen ?? 1), why: 'в замерах 0,5–1,0 от голого llama.cpp на том же GGUF' + (macQwen(model, v) ? ', и на Mac с Qwen 3.5–4 ещё медленнее MLX' : '') }),
       note: 'Самая простая установка, но медленнее голого llama.cpp на том же файле: в замерах 0,5–1,0 от него (внутри старая сборка llama.cpp; на RTX 5090 с Qwen3.8 27B разницы нет, на L40S — вдвое). Слои, которые не влезли, уходят в ОЗУ; эксперты MoE отдельно не выгружает. На Mac есть MLX-режим (превью). MTP не использует; запросы к Qwen3.8 обслуживает по одному.' },
     mlx: { label: 'MLX / MTPLX (только Mac)', vendors: ['apple'], unsupported: [NO_MAXWELL_MLX, NO_ERGO_MLX, NO_EKA], modes: [], ssd: true, kv: ['FP16', 'Q8_0', 'Q4_0'],
       fmts: ['mlx', 'any'], mtp: () => true,
@@ -645,7 +676,7 @@ var LLMCalc = (() => {
   // (RTX 4090/5090, L40S), famstack.dev — сентябрь–октябрь 2026. llama.cpp на Mac с Qwen 3.5–3.8: 0,55–0,8 от MLX, берём 0,7
   // (у Q4_K_M файл на 7 % больше — это формула учитывает сама). Ollama: 0,43–0,98 от llama.cpp, без вендорского замера — 0,8.
   const MAC_QWEN_GEN = 0.7, OLLAMA_GEN = 0.8;
-  const macQwen = (model, v) => v === 'apple' && /^Qwen3\.[5-8]/.test(model.name ?? '') ? { gen: MAC_QWEN_GEN, why: 'на Mac с Qwen 3.5–3.8 в замерах 0,55–0,8 от MLX' } : null;
+  const macQwen = (model, v) => v === 'apple' && /^Qwen(3\.[5-8]|4-)/.test(model.name ?? '') ? { gen: MAC_QWEN_GEN, why: 'на Mac с Qwen 3.5–3.8 в замерах 0,55–0,8 от MLX' + (/^Qwen4-/.test(model.name) ? ' (у Qwen4 те же слои линейного внимания, замеров пока нет)' : '') } : null;
   const NON_EXPERT_SHARE = 0.4;   // доля активных весов MoE вне экспертов: внимание, роутер, общие эксперты (оценка)
   const MTP_GAIN = 1.6;           // MTP-голова как черновик: замеры 1,4–1,6 (Strata), 1,6–3,0 (MTPLX), 1,4–1,7 (llama.cpp на CUDA); у сборки может быть своё mtpGain
   const PCIE_GBs = 25;            // PCIe 4.0 x16 на практике: по ней при чтении промпта гоняются эксперты из ОЗУ

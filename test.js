@@ -647,6 +647,25 @@ test('поддержка моделей 04.12.2026 в llama.cpp и MLX', () => {
   assert.ok(cav('llama.cpp', q4) && cav('mlx', q4) && cav('mlx', M('Xing4.1')) && cav('llama.cpp', ergo));
 });
 
+test('Qwen4-35B-A3B на M5 Max 128: сборки, таблицы на SSD у oMLX, llama.cpp на Mac медленнее MLX', () => {
+  const md = C.MODELS.find(m => m.name.startsWith('Qwen4-35B'));
+  const mac = { ...C.HARDWARE.find(h => h.name.includes('Mac Studio · M5 Max 40')), memGB: 128 };
+  const rows = C.compareBuilds(md, mac);
+  assert.ok(rows.length >= 15, 'сборок Qwen4');
+  const row = l => rows.find(r => r.build.label === l);
+  // oQ4e: таблицы 12,8 ГБ на SSD, MTP; бит на вес — по основной части
+  const oq4 = row('MLX oQ4e-mtp');
+  assert.strictEqual(oq4.engine, 'mlx'); near(oq4.bpw, (35.22 - 12.8) * 8e9 / (56.8e9 - 20.48e9), 1e-9, 'бит oQ4e');
+  // 8-битные влезают в 128 ГБ; MLX 8-bit без MTP
+  for (const l of ['MLX 8-bit (cguldogan)', 'Unsloth Q8_0']) assert.ok(row(l).runs.some(r => r.fit.status === 'fits'), `${l} влезает`);
+  // NVIDIA-сборки на Mac не запускаются
+  assert.strictEqual(row('RadixArk NVFP4').engine, null);
+  // llama.cpp на Mac с Qwen4 — поправка 0,7 к MLX
+  const cfg = { model: md, bpw: 8.5, ctx: 32768, kvBits: 16 };
+  const mlxNoMtp = C.fit({ ...cfg, engine: 'mlx' }, mac), lc = C.fit({ ...cfg, engine: 'llama.cpp' }, mac);
+  near(lc.genTps, mlxNoMtp.genTps / mlxNoMtp.mtpGain * 0.7, 0.05, 'llama.cpp ×0,7');
+});
+
 test('GigaChat 4 на M5 Max 128: где запустится, MTP и сборки', () => {
   const M = n => C.MODELS.find(md => md.name.startsWith(n));
   const g4 = M('GigaChat4 37B-A4B'), g708 = M('GigaChat4 708B-A41B');
