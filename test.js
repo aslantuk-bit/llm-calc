@@ -651,11 +651,15 @@ test('Qwen4-35B-A3B на M5 Max 128: сборки, таблицы на SSD у oM
   const md = C.MODELS.find(m => m.name.startsWith('Qwen4-35B'));
   const mac = { ...C.HARDWARE.find(h => h.name.includes('Mac Studio · M5 Max 40')), memGB: 128 };
   const rows = C.compareBuilds(md, mac);
-  assert.ok(rows.length >= 15, 'сборок Qwen4');
+  assert.ok(rows.length >= 16, 'сборок Qwen4');
   const row = l => rows.find(r => r.build.label === l);
   // oQ4e: таблицы 12,8 ГБ на SSD, MTP; бит на вес — по основной части
   const oq4 = row('MLX oQ4e-mtp');
   assert.strictEqual(oq4.engine, 'mlx'); near(oq4.bpw, (35.22 - 12.8) * 8e9 / (56.8e9 - 20.48e9), 1e-9, 'бит oQ4e');
+  // oQ8e-mtp (05.12): таблица 23,04 ГБ на SSD, основа ~8,5 бит, влезает в 128 ГБ
+  const oq8 = row('MLX oQ8e-mtp');
+  assert.strictEqual(oq8.engine, 'mlx'); near(oq8.bpw, (62.06 - 23.04) * 8e9 / (56.8e9 - 20.48e9), 1e-9, 'бит oQ8e');
+  assert.ok(oq8.runs.some(r => r.fit.status === 'fits'), 'oQ8e влезает');
   // 8-битные влезают в 128 ГБ; MLX 8-bit без MTP
   for (const l of ['MLX 8-bit (cguldogan)', 'Unsloth Q8_0']) assert.ok(row(l).runs.some(r => r.fit.status === 'fits'), `${l} влезает`);
   // NVIDIA-сборки на Mac не запускаются
